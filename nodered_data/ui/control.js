@@ -272,6 +272,9 @@
           return;
         }
         state.fan_active = params.state === 'ON';
+        if (state.fan_active && el('ad-humidity-dialog')) {
+          el('ad-humidity-dialog').style.display = 'none';
+        }
         if (!state.fan_active) {
           fanTimerSeconds = 0;
           if (el('ad-fan-timer-banner')) el('ad-fan-timer-banner').style.display = 'none';
@@ -495,7 +498,9 @@
         state.light_active = true;
         state.light_mode = 'AUTO';
       }
-      window.adShowToast('🌫️ Độ ẩm cao kéo dài (88%)! Đang gửi Email cảnh báo...', 'info');
+      window.adShowToast(state.fan_active
+        ? '🌫️ Độ ẩm cao kéo dài (88%)! Quạt sấy đối lưu đang hoạt động.'
+        : '🌫️ Độ ẩm cao kéo dài (88%)! Đang gửi Email cảnh báo...', 'info');
 
       try {
         fetch('/api/alert/demo', {
@@ -504,17 +509,24 @@
           body: JSON.stringify({
             device_id: state.deviceId || 'esp32_01',
             event_code: 'HIGH_HUMIDITY_PROLONGED',
-            message_vi: 'Độ ẩm môi trường cao kéo dài (88%)! Khuyến nghị kiểm tra đồ phơi và cân nhắc bật quạt sấy.',
+            message_vi: state.fan_active
+              ? 'Độ ẩm môi trường cao kéo dài (88%)! Quạt sấy đối lưu hiện đang bật để bảo vệ đồ phơi.'
+              : 'Độ ẩm môi trường cao kéo dài (88%)! Khuyến nghị kiểm tra đồ phơi và cân nhắc bật quạt sấy.',
             rain_pct: 0,
             temp: values[0],
             hum: values[1]
           })
         }).then(r => r.json()).then(res => {
-          if (res.ok) window.adShowToast('✉️ Đã gửi Email cảnh báo độ ẩm cao về Gmail của bạn!', 'success');
+          if (res.ok && !state.fan_active) window.adShowToast('✉️ Đã gửi Email cảnh báo độ ẩm cao về Gmail của bạn!', 'success');
         }).catch(() => {});
       } catch (_) {}
 
-      if (el('ad-humidity-dialog')) el('ad-humidity-dialog').style.display = 'flex';
+      // Nếu quạt đang bật mà chế độ là độ ẩm kéo dài thì không cần hiện thông báo hỏi bật quạt
+      if (!state.fan_active && el('ad-humidity-dialog')) {
+        el('ad-humidity-dialog').style.display = 'flex';
+      } else if (state.fan_active && el('ad-humidity-dialog')) {
+        el('ad-humidity-dialog').style.display = 'none';
+      }
     } else if (type === 'SUNNY') {
       if (el('ad-rain-banner')) el('ad-rain-banner').style.display = 'none';
       if (state.control_mode === 'AUTO') {
@@ -934,6 +946,9 @@
     root.querySelectorAll('[data-device-control]').forEach(e => {
       e.disabled = locked; e.setAttribute('aria-disabled',String(locked)); e.style.pointerEvents = locked ? 'none' : ''; e.style.opacity = locked ? '0.45' : '';
     });
+    if (state.fan_active && el('ad-humidity-dialog')) {
+      el('ad-humidity-dialog').style.display = 'none';
+    }
     if (el('ad-sim-panel')) { el('ad-sim-panel').style.opacity = '1'; el('ad-sim-panel').style.pointerEvents = 'auto'; }
     text('ad-advice-text', state.simulation ? 'Chế độ Demo Web: tương tác trực quan thời gian thực' : !state.online ? 'Thiết bị Offline. Trạng thái cuối có thể đã cũ.' : 'Vị trí hiển thị là yêu cầu điều khiển; servo không có cảm biến phản hồi.');
 

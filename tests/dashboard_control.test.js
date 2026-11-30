@@ -68,3 +68,23 @@ test('multi-device and logout reset actuator states so esp32_01 fan does not ble
   assert.equal(u.get('ad-rack-badge').textContent, 'Dưới hiên');
   assert.equal(u.get('ad-timer-clock').textContent, '00:02:00');
 });
+
+test('humidity dialog: suppressed when fan is already active, shown only when fan is off', () => {
+  const u = ui();
+  u.receive({ kind: 'auth', ok: true, deviceId: 'esp32_01' });
+  u.receive({ kind: 'simulation', enabled: true });
+
+  // 1. Quạt đang TẮT -> Kích hoạt thời tiết độ ẩm cao -> Hộp thoại hỏi bật quạt HIỂN THỊ
+  assert.equal(u.get('ad-fan-label').textContent, 'Đang tắt');
+  u.context.window.adSimulateWeather('HUMIDITY');
+  assert.equal(u.get('ad-humidity-dialog').style.display, 'flex');
+
+  // 2. Người dùng bật quạt -> Hộp thoại tự động ẨN
+  u.context.window.adToggleFan();
+  assert.equal(u.get('ad-fan-label').textContent, 'Đang bật');
+  assert.equal(u.get('ad-humidity-dialog').style.display, 'none');
+
+  // 3. Khi quạt đang BẬT -> Kích hoạt lại độ ẩm cao kéo dài -> KHÔNG ĐƯỢC HIỂN THỊ hộp thoại hỏi bật quạt
+  u.context.window.adSimulateWeather('HUMIDITY');
+  assert.equal(u.get('ad-humidity-dialog').style.display, 'none');
+});
