@@ -26,8 +26,8 @@ module.exports = {
     collections: {
       users: 'users',
       devices: 'devices',
-      sensorSamples: 'sensor_samples',
-      batches: 'batches',
+      telemetry: 'telemetry',
+      sensorSamples: 'telemetry',
       dryingSessions: 'drying_sessions',
       events: 'events',
     },

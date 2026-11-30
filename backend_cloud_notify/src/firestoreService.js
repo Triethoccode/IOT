@@ -361,7 +361,11 @@ class FirestoreService {
       this.memoryStore.users.set(docId, merge ? { ...prev, ...data } : data);
     }
 
-    // 2. Ghi bất đồng bộ lên Cloud Firestore
+    // 2. Ghi bất đồng bộ lên Cloud Firestore (CHỈ GHI VÀO 5 BẢNG CỐT LÕI: users, devices, telemetry, drying_sessions, events)
+    if (collectionName === 'batches' || collectionName === 'sensor_samples') {
+      return; // Dữ liệu mẻ đồ đã nằm trong drying_sessions; cảm biến ghi vào telemetry
+    }
+
     this.initFirebase();
     if (this.db) {
       try {
