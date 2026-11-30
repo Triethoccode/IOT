@@ -12,7 +12,7 @@ function routeMessage(gateway, msg, now = Date.now()) {
     if (!session) feedback.push(gateway.result('REJECTED', 'UNAUTHENTICATED', socketid));
     else {
       session.simulation = msg.payload === true;
-      feedback.push({ socketid, payload: { kind: 'simulation', enabled: session.simulation } });
+      feedback.push({ socketid, payload: { kind: 'simulation', enabled: session.simulation, device_id: session.deviceId || gateway.deviceId } });
     }
   } else if (msg.topic === '$broker') {
     gateway.brokerOnline = msg.status?.text === 'node-red:common.status.connected' || msg.status?.text === 'connected';

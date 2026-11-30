@@ -40,3 +40,24 @@ test('reset cancellation sends nothing and simulation cannot emit a device comma
   u.receive({kind:'simulation',enabled:true});u.context.window.adToggleFan(); assert.equal(u.sent.length,0);
   u.context.window.adSimulateWeather('SHOWER'); assert.equal(u.sent.at(-1).topic,'aerodry/g21/sim/esp32_01/telemetry');
 });
+test('multi-device and logout reset actuator states so esp32_01 fan does not bleed into esp32_02',()=>{
+  const u=ui();
+  // 1. Đăng nhập vào esp32_01 và bật quạt
+  u.receive({kind:'auth',ok:true,deviceId:'esp32_01'});
+  u.receive({kind:'simulation',enabled:true});
+  u.context.window.adToggleFan();
+  assert.equal(u.get('ad-fan-label').textContent, 'Đang bật');
+
+  // 2. Đăng xuất -> Quạt và mọi trạng thái phải lập tức được reset
+  u.context.window.adLogout();
+  assert.equal(u.get('ad-fan-label').textContent, 'Đang tắt');
+
+  // 3. Đăng nhập vào esp32_02 -> Phải là giao diện sạch, quạt TẮT, không bị rò rỉ trạng thái từ esp32_01
+  u.receive({kind:'auth',ok:true,deviceId:'esp32_02'});
+  assert.equal(u.get('ad-fan-label').textContent, 'Đang tắt');
+  assert.equal(u.get('ad-device-badge').textContent, 'Thiết bị: esp32_02');
+
+  // 4. Nếu esp32_01 gửi telemetry khi đang ở esp32_02, phải bị bỏ qua
+  u.receive({device_id:'esp32_01',temperature:32,fan:true,fan_active:true});
+  assert.equal(u.get('ad-fan-label').textContent, 'Đang tắt');
+});

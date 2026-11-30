@@ -7,7 +7,7 @@
   if (root && root.parentElement !== document.body) document.body.appendChild(root);
   const el = id => document.getElementById(id);
   const text = (id, value) => { if (el(id)) el(id).textContent = value; };
-  let toastTimer, lastConnectionAt = 0, otpCountdownTimer = null;
+  let toastTimer, lastConnectionAt = 0, otpCountdownTimer = null, fanTimerSeconds = 0;
 
   const AUTH_MESSAGES = {
     'OK': 'Đăng nhập thành công!',
@@ -101,10 +101,36 @@
     setTimeout(() => { if (btn) { btn.disabled = false; btn.style.opacity = '1'; } }, 3000);
   };
 
+  function resetDeviceState() {
+    state.online = false;
+    state.pending = false;
+    state.simulation = false;
+    state.temperature = null;
+    state.humidity = null;
+    state.rain_percent = null;
+    state.drying_seconds = 0;
+    state.rack_state = null;
+    state.fan_active = false;
+    state.light_active = false;
+    state.control_mode = 'AUTO';
+    state.light_mode = 'AUTO';
+    state.rssi = null;
+    state.ip = null;
+    state.last_seen_ms = null;
+    state.weather_type = null;
+    state.extended_at = null;
+    state.retracted_at = null;
+    fanTimerSeconds = 0;
+    if (el('ad-fan-timer-banner')) el('ad-fan-timer-banner').style.display = 'none';
+    if (el('ad-rain-banner')) el('ad-rain-banner').style.display = 'none';
+    if (el('ad-humidity-dialog')) el('ad-humidity-dialog').style.display = 'none';
+  }
+
   window.adLogout = () => {
     state.authenticated = false;
     state.email = null;
     state.role = null;
+    resetDeviceState();
     try {
       localStorage.removeItem('aerodry_user_email');
       localStorage.removeItem('aerodry_user_role');
@@ -325,7 +351,6 @@
   window.adToggleFastDry = () => command('SET_DEMO_CONFIG', { demo_fast_dry: !state.demo_fast_dry });
   window.adToggleSimMode = () => send('simulation_mode', !state.simulation);
   
-  let fanTimerSeconds = 0;
   let selectedFanSeconds = 60;
 
   window.adSelectFanDuration = (sec, btn) => {
@@ -903,6 +928,8 @@
       if (btn) { btn.disabled = false; btn.style.opacity = '1'; }
       state.authenticated = p.ok === true;
       if (p.ok) {
+        resetDeviceState();
+        state.authenticated = true;
         state.email = p.email || state.loginEmailAttempt || (el('ad-login-email') ? el('ad-login-email').value : '') || 'Tài khoản';
         state.deviceId = p.deviceId || 'esp32_01';
         state.role = p.role || 'customer';
@@ -931,6 +958,9 @@
       state.simulation = p.enabled;
       state.temperature = state.humidity = state.rain_percent = state.rack_state = null;
       state.drying_seconds = 0;
+      state.fan_active = false;
+      fanTimerSeconds = 0;
+      if (el('ad-fan-timer-banner')) el('ad-fan-timer-banner').style.display = 'none';
     } else if (p.kind === 'connection') {
       if (p.device_id && state.deviceId && p.device_id !== state.deviceId) return;
       lastConnectionAt = Date.now();
@@ -941,6 +971,7 @@
       state.pending = p.status === 'PENDING';
       if (p.reason === 'UNAUTHENTICATED') {
         state.authenticated = false;
+        resetDeviceState();
         window.adShowToast('Phiên làm việc đã hết hạn. Vui lòng đăng nhập lại.', 'error');
       }
       text('ad-command-status', p.status === 'PENDING' ? 'Đang gửi — chờ phản hồi' : p.status === 'ACCEPTED' ? 'Thiết bị đã tiếp nhận lệnh' : p.status+': '+p.reason);

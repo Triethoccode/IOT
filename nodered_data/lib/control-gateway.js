@@ -57,7 +57,7 @@ class ControlGateway {
     if (this.pending && (now >= this.pending.deadline || !this.connection(now).online)) {
       const p = this.pending;
       this.pending = null;
-      messages.push(this.result('TIMEOUT', this.connection(now).online ? 'ACK_TIMEOUT' : 'DEVICE_OFFLINE', p.socketid, { cmd_id: p.cmd_id }));
+      messages.push(this.result('TIMEOUT', this.connection(now).online ? 'ACK_TIMEOUT' : 'DEVICE_OFFLINE', p.socketid, { cmd_id: p.cmd_id, device_id: p.device_id || this.deviceId }));
     }
     return messages;
   }
@@ -158,12 +158,13 @@ class ControlGateway {
     if (this.pending) return deny('COMMAND_PENDING');
     let command;
     try { command = this.normalize(msg); } catch (e) { return deny(e.message); }
+    const targetDeviceId = (session && session.deviceId) ? session.deviceId : this.deviceId;
     const cmd_id = this.id();
-    const packet = { ...command, cmd_id, device_id: this.deviceId, boot_id: this.device.bootId,
+    const packet = { ...command, cmd_id, device_id: targetDeviceId, boot_id: this.device.bootId,
       connection_id: this.device.connectionId, issued_at: Math.floor(now / 1000), ttl_sec: 5 };
-    this.pending = { cmd_id, socketid: msg.socketid, deadline: now + this.ackMs, boot_id: this.device.bootId, connection_id: this.device.connectionId, device_id: this.deviceId };
-    return { mqtt: { topic: `aerodry/g21/${this.deviceId}/cmd`, payload: JSON.stringify(packet), qos: '0', retain: false },
-      feedback: this.result('PENDING', 'WAITING_ACK', msg.socketid, { cmd_id, device_id: this.deviceId }) };
+    this.pending = { cmd_id, socketid: msg.socketid, deadline: now + this.ackMs, boot_id: this.device.bootId, connection_id: this.device.connectionId, device_id: targetDeviceId };
+    return { mqtt: { topic: `aerodry/g21/${targetDeviceId}/cmd`, payload: JSON.stringify(packet), qos: '0', retain: false },
+      feedback: this.result('PENDING', 'WAITING_ACK', msg.socketid, { cmd_id, device_id: targetDeviceId }) };
   }
 
   ack(msg, now) {
@@ -171,7 +172,7 @@ class ControlGateway {
     try { p = typeof msg.payload === 'string' ? JSON.parse(msg.payload) : msg.payload; } catch { return null; }
     const pending = this.pending;
     if (msg.retain === true || !pending || now >= pending.deadline || !this.connection(now).online ||
-      !p || p.device_id !== this.deviceId || p.boot_id !== pending.boot_id || p.connection_id !== pending.connection_id || p.cmd_id !== pending.cmd_id ||
+      !p || (p.device_id !== this.deviceId && p.device_id !== pending.device_id) || p.boot_id !== pending.boot_id || p.connection_id !== pending.connection_id || p.cmd_id !== pending.cmd_id ||
       !['ACCEPTED', 'REJECTED', 'EXPIRED'].includes(p.status)) return null;
     this.pending = null;
     return this.result(p.status, p.reason, pending.socketid, { cmd_id: p.cmd_id, resulting_state: p.resulting_state, device_id: p.device_id });
