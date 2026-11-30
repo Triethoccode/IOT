@@ -180,3 +180,72 @@ test('Provisioning & Multi-user: cấp phát tài khoản khách hàng, gán Dev
   // Dọn dẹp file test
   if (fs.existsSync(customLocalPath)) fs.unlinkSync(customLocalPath);
 });
+
+test('NotificationService: multi-device PushSafer routing (isolates alerts per device)', async () => {
+  const { NotificationService } = require('../nodered_data/lib/services/notificationService');
+  const { FirestoreService } = require('../nodered_data/lib/services/firestoreService');
+
+  const fsService = new FirestoreService();
+  // Giả lập thiết bị riêng biệt trong Firestore memoryStore
+  // esp32_custom_01: Khách hàng A có pushsafer_device_id = 'phone_customer_a'
+  // esp32_custom_02: Khách hàng B chưa đăng ký PushSafer
+  // esp32_custom_03: Khách hàng C có pushsafer_device_id = 'phone_customer_c'
+  fsService.memoryStore.devices.set('esp32_custom_01', {
+    device_id: 'esp32_custom_01',
+    pushsafer_device_id: 'phone_customer_a',
+  });
+  fsService.memoryStore.devices.set('esp32_custom_02', {
+    device_id: 'esp32_custom_02',
+  });
+  fsService.memoryStore.devices.set('esp32_custom_03', {
+    device_id: 'esp32_custom_03',
+    pushsafer_device_id: 'phone_customer_c',
+  });
+
+  const pushCalls = [];
+  const notify = new NotificationService({}, {
+    firestoreService: fsService,
+    pushSender: async (content) => {
+      pushCalls.push(content);
+      return { ok: true };
+    },
+    emailSender: async () => ({ ok: true }),
+  });
+
+  // 1. esp32_custom_01 gặp mưa rào -> Gửi PushSafer về đúng phone_customer_a
+  const res1 = await notify.processAlertEvent({
+    event_id: 'EVT_PUSH_01',
+    device_id: 'esp32_custom_01',
+    event_code: 'AUTO_RAIN_RETRACT',
+  });
+  assert.equal(res1.pushsafer.ok, true);
+  assert.equal(pushCalls[0].pushDeviceId, 'phone_customer_a');
+
+  // 2. esp32_custom_02 gặp mưa rào nhưng chưa đăng ký PushSafer -> Bị bỏ qua, KHÔNG gửi push!
+  const res2 = await notify.processAlertEvent({
+    event_id: 'EVT_PUSH_02',
+    device_id: 'esp32_custom_02',
+    event_code: 'AUTO_RAIN_RETRACT',
+  });
+  assert.equal(res2.pushsafer.skipped, true);
+  assert.equal(res2.pushsafer.reason, 'NO_PUSHSAFER_TARGET_FOR_DEVICE');
+  assert.equal(pushCalls.length, 1); // Không có cuộc gọi push nhầm!
+
+  // 3. esp32_custom_03 gặp mưa rào -> Gửi PushSafer về đúng phone_customer_c
+  const res3 = await notify.processAlertEvent({
+    event_id: 'EVT_PUSH_03',
+    device_id: 'esp32_custom_03',
+    event_code: 'AUTO_RAIN_RETRACT',
+  });
+  assert.equal(res3.pushsafer.ok, true);
+  assert.equal(pushCalls[1].pushDeviceId, 'phone_customer_c');
+
+  // 4. esp32_01 (chủ sở hữu) -> Nhận push theo cấu hình của chủ sở hữu
+  const resOwner = await notify.processAlertEvent({
+    event_id: 'EVT_PUSH_OWNER',
+    device_id: 'esp32_01',
+    event_code: 'AUTO_RAIN_RETRACT',
+  });
+  assert.equal(resOwner.pushsafer.ok, true);
+  assert.equal(pushCalls[2].pushDeviceId, 'a');
+});

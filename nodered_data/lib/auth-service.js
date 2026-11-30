@@ -117,7 +117,7 @@ class AuthService {
     return this.getAllUsers().get(email.trim().toLowerCase()) || null;
   }
 
-  saveUser({ email, password, passwordHash, deviceId = 'esp32_01', assigned_devices, fullName = 'Khách hàng', role = 'customer', keepExistingPassword = false }) {
+  saveUser({ email, password, passwordHash, deviceId = 'esp32_01', assigned_devices, fullName = 'Khách hàng', role = 'customer', keepExistingPassword = false, pushsafer_device_id }) {
     if (!email) {
       throw new Error('Email là bắt buộc.');
     }
@@ -164,6 +164,7 @@ class AuthService {
       assigned_devices: deviceList,
       fullName,
       role,
+      pushsafer_device_id: pushsafer_device_id || (existingIdx >= 0 ? users[existingIdx].pushsafer_device_id : undefined),
       updatedAt: Date.now()
     };
 

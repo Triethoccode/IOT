@@ -36,7 +36,7 @@ class NotificationService {
     try {
       const fs = require('fs');
       const path = require('path');
-      const localPath = path.resolve(__dirname, '../../nodered_data/control.local.json');
+      const localPath = path.resolve(__dirname, '../../control.local.json');
       if (fs.existsSync(localPath)) {
         const data = JSON.parse(fs.readFileSync(localPath, 'utf8'));
         if (Array.isArray(data.users) && data.users.length > 0) {
@@ -51,6 +51,72 @@ class NotificationService {
         }
       }
     } catch (_) {}
+    return null;
+  }
+
+  /**
+   * Định tuyến thiết bị PushSafer theo từng người dùng & thiết bị (Hướng 1: Phân tách riêng biệt)
+   * Trả về { deviceId, privateKey } hoặc null nếu thiết bị chưa được đăng ký PushSafer
+   */
+  async getPushSaferTargetByDeviceId(deviceId) {
+    if (!deviceId) return null;
+
+    // 1. Kiểm tra Firestore device & user nếu có firestoreService
+    if (this.firestoreService) {
+      if (typeof this.firestoreService.getDevice === 'function') {
+        try {
+          const dev = await this.firestoreService.getDevice(deviceId);
+          if (dev && dev.pushsafer_device_id) {
+            return {
+              deviceId: String(dev.pushsafer_device_id).trim(),
+              privateKey: dev.pushsafer_key ? String(dev.pushsafer_key).trim() : (this.config.pushsafer.privateKey || null),
+            };
+          }
+        } catch (_) {}
+      }
+      if (typeof this.firestoreService.getUserByDeviceId === 'function') {
+        try {
+          const u = await this.firestoreService.getUserByDeviceId(deviceId);
+          if (u && (u.pushsafer_device_id || u.pushsaferDeviceId)) {
+            return {
+              deviceId: String(u.pushsafer_device_id || u.pushsaferDeviceId).trim(),
+              privateKey: u.pushsafer_key ? String(u.pushsafer_key).trim() : (this.config.pushsafer.privateKey || null),
+            };
+          }
+        } catch (_) {}
+      }
+    }
+
+    // 2. Tra cứu control.local.json
+    try {
+      const fs = require('fs');
+      const path = require('path');
+      const localPath = path.resolve(__dirname, '../../control.local.json');
+      if (fs.existsSync(localPath)) {
+        const data = JSON.parse(fs.readFileSync(localPath, 'utf8'));
+        if (Array.isArray(data.users)) {
+          const matched = data.users.find(u => (u.deviceId === deviceId || u.device_id === deviceId));
+          if (matched && (matched.pushsafer_device_id || matched.pushsaferDeviceId)) {
+            return {
+              deviceId: String(matched.pushsafer_device_id || matched.pushsaferDeviceId).trim(),
+              privateKey: matched.pushsafer_key ? String(matched.pushsafer_key).trim() : (this.config.pushsafer.privateKey || null),
+            };
+          }
+        }
+      }
+    } catch (_) {}
+
+    // 3. Fallback: Nếu là thiết bị chủ sở hữu (esp32_01 / this.config.deviceId), sử dụng cấu hình PushSafer mặc định trong .env
+    const defaultOwnerDevice = this.config.deviceId || 'esp32_01';
+    if (deviceId === defaultOwnerDevice && this.config.pushsafer.privateKey) {
+      return {
+        deviceId: this.config.pushsafer.deviceId || 'a',
+        privateKey: this.config.pushsafer.privateKey,
+      };
+    }
+
+    // Với các thiết bị khách hàng khác (như esp32_02) chưa cấu hình pushsafer_device_id:
+    // Trả về null để KHÔNG gửi broadcast làm phiền máy của người khác
     return null;
   }
 
@@ -133,12 +199,15 @@ class NotificationService {
       }
     }
 
+    // Truy vấn thông tin thiết bị PushSafer của người dùng (Hướng 1: Phân tách riêng biệt theo thiết bị)
+    const pushTarget = await this.getPushSaferTargetByDeviceId(deviceId);
+
     // 3. Chuẩn bị nội dung thông báo chuẩn theo Mục 3.8:
     // Gồm: Mã nhóm, Thiết bị, Nguyên nhân, Thời điểm và Tổng thời gian đã phơi
-    const content = this.buildNotificationContent(eventPayload, nowMs, targetEmails);
+    const content = this.buildNotificationContent(eventPayload, nowMs, targetEmails, pushTarget);
 
     const needPush =
-      eventCode === 'AUTO_RAIN_RETRACT' || eventCode === 'MANUAL_RAIN_WARNING';
+      (eventCode === 'AUTO_RAIN_RETRACT' || eventCode === 'MANUAL_RAIN_WARNING') && Boolean(pushTarget);
     const needEmail =
       eventCode === 'AUTO_RAIN_RETRACT' ||
       eventCode === 'MANUAL_RAIN_WARNING' ||
@@ -149,8 +218,13 @@ class NotificationService {
       status: 'DISPATCHED',
       event_id: eventId,
       event_code: eventCode,
-      pushsafer: needPush ? await this._sendWithRetry('PUSHSAFER', () => this.sendPushSafer(content)) : { skipped: true },
-      email: needEmail ? await this._sendWithRetry('EMAIL_SMTP', () => this.sendEmailSmtp(content)) : { skipped: true },
+      device_id: deviceId,
+      pushsafer: needPush
+        ? await this._sendWithRetry('PUSHSAFER', () => this.sendPushSafer(content))
+        : { skipped: true, reason: pushTarget ? 'NOT_PUSH_EVENT' : 'NO_PUSHSAFER_TARGET_FOR_DEVICE', device_id: deviceId },
+      email: needEmail
+        ? await this._sendWithRetry('EMAIL_SMTP', () => this.sendEmailSmtp(content))
+        : { skipped: true },
     };
 
     return results;
@@ -159,7 +233,7 @@ class NotificationService {
   /**
    * Tạo nội dung thông báo đẩy PushSafer và Email cảnh báo theo đúng yêu cầu Mục 3.8
    */
-  buildNotificationContent(eventPayload, nowMs = Date.now(), targetEmails = []) {
+  buildNotificationContent(eventPayload, nowMs = Date.now(), targetEmails = [], pushTarget = null) {
     const groupId = eventPayload.group_id || this.config.groupId;
     const deviceId = eventPayload.device_id || this.config.deviceId;
     const eventCode = eventPayload.event_code;
@@ -226,6 +300,9 @@ class NotificationService {
       pushMessage,
       emailBodyText,
       targetEmails,
+      pushDeviceId: pushTarget ? pushTarget.deviceId : null,
+      pushPrivateKey: pushTarget ? pushTarget.privateKey : null,
+      hasPushTarget: Boolean(pushTarget),
       metadata: {
         groupId,
         deviceId,
@@ -286,13 +363,16 @@ class NotificationService {
       return this.customPushSender(content);
     }
 
-    if (!this.config.pushsafer.privateKey) {
+    const privateKey = content.pushPrivateKey || this.config.pushsafer.privateKey;
+    const targetDevId = content.pushDeviceId || this.config.pushsafer.deviceId || 'a';
+
+    if (!privateKey) {
       throw new Error('PUSHSAFER_PRIVATE_KEY_NOT_CONFIGURED');
     }
 
     const postData = querystring.stringify({
-      k: this.config.pushsafer.privateKey,
-      d: this.config.pushsafer.deviceId || 'a',
+      k: privateKey,
+      d: targetDevId,
       i: this.config.pushsafer.icon || '11',
       s: this.config.pushsafer.sound || '10',
       v: this.config.pushsafer.vibration || '2',

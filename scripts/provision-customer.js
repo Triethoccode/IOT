@@ -27,6 +27,7 @@ function parseArgs() {
     else if (args[i] === '--device' && args[i + 1]) options.deviceId = args[++i];
     else if (args[i] === '--name' && args[i + 1]) options.fullName = args[++i];
     else if (args[i] === '--password' && args[i + 1]) options.password = args[++i];
+    else if (args[i] === '--pushsafer-id' && args[i + 1]) options.pushsaferDeviceId = args[++i];
     else if (args[i] === '--no-email') options.skipEmail = true;
   }
   return options;
@@ -137,6 +138,7 @@ async function main() {
   let fullName = options.fullName;
   let deviceId = options.deviceId;
   let password = options.password;
+  let pushsaferDeviceId = options.pushsaferDeviceId || '';
 
   if (!email) {
     const rl = readline.createInterface({
@@ -158,12 +160,14 @@ async function main() {
     deviceId = await prompt(rl, '3. Mã thiết bị (Device ID)', process.env.DEVICE_ID || 'esp32_01');
     const autoPass = generateSecurePassword();
     password = await prompt(rl, `4. Mật khẩu ban đầu (Enter để dùng tự sinh)`, autoPass);
+    pushsaferDeviceId = await prompt(rl, `5. PushSafer Device ID điện thoại khách (Enter để bỏ qua)`, '');
 
     rl.close();
   } else {
     fullName = fullName || 'Khách hàng AeroDry';
     deviceId = deviceId || process.env.DEVICE_ID || 'esp32_01';
     password = password || generateSecurePassword();
+    pushsaferDeviceId = options.pushsaferDeviceId || '';
   }
 
   console.log('\n⏳ Đang băm mật khẩu bảo mật scrypt và lưu cấu hình thiết bị...');
@@ -172,7 +176,8 @@ async function main() {
     password,
     deviceId,
     fullName,
-    role: 'customer'
+    role: 'customer',
+    pushsafer_device_id: pushsaferDeviceId || undefined
   });
 
   // Lưu vào Cloud Firestore nếu có cấu hình
@@ -184,7 +189,8 @@ async function main() {
       device_id: deviceId,
       full_name: fullName,
       role: 'customer',
-      assigned_devices: [deviceId]
+      assigned_devices: [deviceId],
+      pushsafer_device_id: pushsaferDeviceId || undefined
     });
     console.log(`☁️  [Firestore] Đã đồng bộ tài khoản ${email} lên collection users (Cloud).`);
 
@@ -192,6 +198,11 @@ async function main() {
       device_id: deviceId,
       owner_email: email,
       owner_name: fullName,
+      pushsafer_device_id: pushsaferDeviceId || undefined,
+      status: 'ONLINE',
+      model: 'SmartBreeze Pro V1',
+      updated_at_ms: Date.now()
+    }, true);
       status: 'ONLINE',
       model: 'SmartBreeze Pro V1',
       updated_at_ms: Date.now()
