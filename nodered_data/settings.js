@@ -578,7 +578,6 @@ module.exports = {
               return auth.verifyCredentials(user, password);
             }
         }),
-        }),
         aeroDryRoute: require('./lib/route-message').routeMessage,
         aeroDryBackend: require('../backend_cloud_notify/src/index').createAeroDryBackend(),
     },
