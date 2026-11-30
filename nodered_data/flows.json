@@ -1308,9 +1308,9 @@
         "id": "comment_section_5",
         "type": "comment",
         "z": "tab_aerodry_flow",
-        "name": "5. CỔNG REST API TRUY VẤN LỊCH SỬ 24H (W19 - PHỤC VỤ WEB & APP)",
+        "name": "5. CỔNG REST API TRUY VẤN LỊCH SỬ 24H (PHỤC VỤ WEB & APP)",
         "info": "Cung cấp endpoint GET /api/history/24h trực tiếp trên Node-RED cổng 1880 mà không cần chạy backend riêng ở ngoài.",
-        "x": 350,
+        "x": 330,
         "y": 1920,
         "wires": []
     },
@@ -1389,7 +1389,7 @@
         "id": "fn_process_session",
         "type": "function",
         "z": "tab_aerodry_flow",
-        "name": "Function Node: Ghi nhận Phiên phơi (W18 /session)",
+        "name": "Function Node: Ghi nhận Phiên phơi (session)",
         "func": "// Nhận payload từ node MQTT In (topic: aerodry/g21/esp32_01/session)\nlet data;\ntry {\n    data = typeof msg.payload === \"string\" ? JSON.parse(msg.payload) : msg.payload;\n} catch (e) {\n    return null;\n}\n\nif (!data || data.device_id !== \"esp32_01\") return null;\n\nconst nowMs = Date.now();\nconst isSim = Boolean(data.is_simulation);\n\n// [W18] Cập nhật phiên vào Flow context để phục vụ hiển thị Live UI ngay lập tức\nif (!isSim) {\n    const sessions = flow.get(\"firestore_drying_sessions\") || [];\n    const durSec = Number(data.session_duration_sec || 0);\n    const startEpoch = Number(data.start_epoch || 0);\n    const endEpoch = Number(data.end_epoch || 0);\n    const startMs = startEpoch > 1700000000 ? startEpoch * 1000 : (nowMs - durSec * 1000);\n    const endMs = endEpoch > 1700000000 ? endEpoch * 1000 : nowMs;\n\n    sessions.unshift({\n        doc_id: (data.batch_id || \"BATCH_001\") + \"_S\" + String(data.session_id || sessions.length + 1).padStart(3, \"0\"),\n        batch_id: data.batch_id || flow.get(\"current_batch_id\") || \"BATCH_001\",\n        session_id: Number(data.session_id || sessions.length + 1),\n        start_time: new Date(startMs).toLocaleTimeString(\"vi-VN\"),\n        end_time: new Date(endMs).toLocaleTimeString(\"vi-VN\"),\n        start_time_iso: new Date(startMs).toISOString(),\n        end_time_iso: new Date(endMs).toISOString(),\n        start_time_ms: startMs,\n        end_time_ms: endMs,\n        duration_sec: durSec,\n        duration_min: Math.round(durSec / 60),\n        retract_reason: data.reason || \"MANUAL_OR_AUTO\",\n        retract_reason_vi: data.reason_vi || \"\",\n        interrupted: Boolean(data.interrupted),\n        timestamp_ms: nowMs\n    });\n    flow.set(\"firestore_drying_sessions\", sessions.slice(0, 100));\n\n    // [W18] Ghi nhận trực tiếp vào Firestore collection drying_sessions & batches\n    try {\n        const backend = global.get(\"aeroDryBackend\");\n        if (backend && backend.firestoreService) {\n            backend.firestoreService.handleSessionPacket(data, nowMs);\n        }\n    } catch (err) {\n        node.warn(\"[W18-SESSION] Lỗi ghi Firestore session: \" + err.message);\n    }\n}\n\nmsg.payload = {\n    event: \"SESSION_RECORDED\",\n    session_id: data.session_id,\n    batch_id: data.batch_id,\n    is_simulation: isSim\n};\nreturn msg;",
         "outputs": 1,
         "timeout": "",
@@ -1397,7 +1397,7 @@
         "initialize": "",
         "finalize": "",
         "libs": [],
-        "x": 760,
+        "x": 740,
         "y": 1780,
         "wires": [
             [
@@ -1409,7 +1409,7 @@
         "id": "debug_session_record",
         "type": "debug",
         "z": "tab_aerodry_flow",
-        "name": "Bản tin Phiên phơi Firestore (W18)",
+        "name": "Bản tin Phiên phơi Firestore ",
         "active": true,
         "tosidebar": true,
         "console": false,
@@ -1418,7 +1418,7 @@
         "targetType": "msg",
         "statusVal": "",
         "statusType": "auto",
-        "x": 1160,
+        "x": 1140,
         "y": 1780,
         "wires": []
     },
