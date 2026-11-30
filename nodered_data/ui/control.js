@@ -104,6 +104,12 @@
   window.adLogout = () => {
     state.authenticated = false;
     state.email = null;
+    state.role = null;
+    try {
+      localStorage.removeItem('aerodry_user_email');
+      localStorage.removeItem('aerodry_user_role');
+      localStorage.removeItem('aerodry_device_id');
+    } catch (_) {}
     window.adClearLoginError();
     render();
     send('login_action', { action: 'LOGOUT' });
@@ -568,18 +574,33 @@
   };
   
   function render() {
+    const isAdmin = state.role === 'admin';
     el('view-login').style.display = state.authenticated ? 'none' : 'flex';
-    el('view-dashboard').style.display = state.authenticated ? 'block' : 'none';
+    el('view-dashboard').style.display = (state.authenticated && !isAdmin) ? 'block' : 'none';
+    if (el('view-admin')) {
+      el('view-admin').style.display = (state.authenticated && isAdmin) ? 'block' : 'none';
+    }
+
     let displayEmail = state.email;
     if (!displayEmail) {
       try { displayEmail = localStorage.getItem('aerodry_user_email'); } catch (_) {}
     }
     if (displayEmail) text('ad-user-name', displayEmail);
-    let displayDeviceId = state.deviceId;
-    if (!displayDeviceId) {
-      try { displayDeviceId = localStorage.getItem('aerodry_device_id'); } catch (_) {}
+
+    if (isAdmin) {
+      if (el('ad-device-badge')) el('ad-device-badge').style.display = 'none';
+      if (el('ad-admin-badge')) el('ad-admin-badge').style.display = 'inline-flex';
+    } else {
+      let displayDeviceId = state.deviceId;
+      if (!displayDeviceId) {
+        try { displayDeviceId = localStorage.getItem('aerodry_device_id'); } catch (_) {}
+      }
+      if (el('ad-device-badge')) {
+        el('ad-device-badge').style.display = 'inline-flex';
+        if (displayDeviceId) text('ad-device-badge', 'Thiết bị: ' + displayDeviceId);
+      }
+      if (el('ad-admin-badge')) el('ad-admin-badge').style.display = 'none';
     }
-    if (displayDeviceId) text('ad-device-badge', 'Thiết bị: ' + displayDeviceId);
     text('ad-connection', state.simulation ? 'MÔ PHỎNG — khóa tải thật' : state.online ? 'ONLINE' : 'OFFLINE / dữ liệu cũ');
     text('ad-last-seen', state.last_seen_ms ? new Date(state.last_seen_ms).toLocaleTimeString('vi-VN') : 'Chưa nhận heartbeat');
     text('ad-rssi-val', state.rssi ?? '—'); text('ad-ip-val', state.ip || '—');
@@ -626,10 +647,9 @@
           localStorage.setItem('aerodry_device_id', state.deviceId);
         } catch (_) {}
         text('ad-user-name', state.email);
-        text('ad-device-badge', 'Thiết bị: ' + state.deviceId);
-    if (el('ad-nav-admin')) {
-      el('ad-nav-admin').style.display = state.role === 'admin' ? 'inline-flex' : 'none';
-    }
+        if (state.role === 'admin') {
+          window.adRefreshAdminOverview();
+        }
         window.adClearLoginError();
         window.adShowToast(p.message || 'Đăng nhập thành công!', 'success');
       } else {
@@ -683,6 +703,9 @@
       }
       const savedRole = localStorage.getItem('aerodry_user_role');
       if (savedRole) state.role = savedRole;
+      if (state.role === 'admin') {
+        window.adRefreshAdminOverview();
+      }
     } catch (_) {}
     theme();
     render();
