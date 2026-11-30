@@ -82,10 +82,14 @@ class AuthService {
     if (Array.isArray(local.users)) {
       for (const u of local.users) {
         if (u && u.email && u.passwordHash) {
+          const devs = Array.isArray(u.assigned_devices) && u.assigned_devices.length
+            ? u.assigned_devices
+            : [u.deviceId || u.device_id || process.env.DEVICE_ID || 'esp32_01'];
           usersMap.set(u.email.trim().toLowerCase(), {
             email: u.email.trim(),
             passwordHash: u.passwordHash.trim(),
-            deviceId: u.deviceId || u.device_id || process.env.DEVICE_ID || 'esp32_01',
+            deviceId: devs[0] || u.deviceId || u.device_id || process.env.DEVICE_ID || 'esp32_01',
+            assigned_devices: devs,
             fullName: u.fullName || u.full_name || 'Khách hàng',
             role: u.role || 'customer'
           });
@@ -108,20 +112,38 @@ class AuthService {
     return usersMap;
   }
 
-  saveUser({ email, password, passwordHash, deviceId = 'esp32_01', fullName = 'Khách hàng', role = 'customer' }) {
-    if (!email || (!password && !passwordHash)) {
-      throw new Error('Email và mật khẩu là bắt buộc.');
+  getUser(email) {
+    if (!email) return null;
+    return this.getAllUsers().get(email.trim().toLowerCase()) || null;
+  }
+
+  saveUser({ email, password, passwordHash, deviceId = 'esp32_01', assigned_devices, fullName = 'Khách hàng', role = 'customer', keepExistingPassword = false }) {
+    if (!email) {
+      throw new Error('Email là bắt buộc.');
     }
     const cleanEmail = email.trim().toLowerCase();
-    let hashToSave = passwordHash;
-    if (!hashToSave) {
-      const salt = crypto.randomBytes(16).toString('hex');
-      const hash = crypto.scryptSync(password, salt, 64).toString('hex');
-      hashToSave = `${salt}:${hash}`;
-    }
-
     const local = this.getLocalConfig();
     let users = Array.isArray(local.users) ? [...local.users] : [];
+    const existingIdx = users.findIndex(u => u.email.trim().toLowerCase() === cleanEmail);
+
+    let hashToSave = passwordHash;
+    if (!hashToSave) {
+      if (password) {
+        const salt = crypto.randomBytes(16).toString('hex');
+        const hash = crypto.scryptSync(password, salt, 64).toString('hex');
+        hashToSave = `${salt}:${hash}`;
+      } else if (keepExistingPassword && existingIdx >= 0 && users[existingIdx].passwordHash) {
+        hashToSave = users[existingIdx].passwordHash;
+      } else {
+        throw new Error('Mật khẩu là bắt buộc khi tạo tài khoản mới.');
+      }
+    }
+
+    const deviceList = Array.isArray(assigned_devices) && assigned_devices.length
+      ? Array.from(new Set(assigned_devices.map(d => String(d).trim()).filter(Boolean)))
+      : (deviceId ? [deviceId] : ['esp32_01']);
+
+    const primaryDevice = deviceList[0] || deviceId || 'esp32_01';
 
     // Chuyển tài khoản đơn cũ vào danh sách nếu chưa có
     if (local.email && local.passwordHash && !users.some(u => u.email.trim().toLowerCase() === local.email.trim().toLowerCase())) {
@@ -129,16 +151,17 @@ class AuthService {
         email: local.email.trim(),
         passwordHash: local.passwordHash.trim(),
         deviceId: local.deviceId || 'esp32_01',
+        assigned_devices: [local.deviceId || 'esp32_01'],
         fullName: local.fullName || 'Chủ sở hữu ban đầu',
         role: local.role || 'owner'
       });
     }
 
-    const existingIdx = users.findIndex(u => u.email.trim().toLowerCase() === cleanEmail);
     const newEntry = {
       email: email.trim(),
       passwordHash: hashToSave,
-      deviceId,
+      deviceId: primaryDevice,
+      assigned_devices: deviceList,
       fullName,
       role,
       updatedAt: Date.now()
@@ -151,9 +174,7 @@ class AuthService {
     }
 
     const updatedConfig = {
-      email: email.trim(),
-      passwordHash: hashToSave,
-      deviceId,
+      ...local,
       users
     };
 
@@ -374,6 +395,92 @@ class AuthService {
         reason: 'STORAGE_ERROR',
         message: 'Lỗi máy chủ khi lưu mật khẩu mới: ' + err.message
       };
+    }
+  }
+  /**
+   * Gửi email thông báo bàn giao / cập nhật thiết bị qua SMTP
+   */
+  async sendOnboardingEmail({ email, fullName, deviceId, assigned_devices, password }) {
+    try {
+      if (!process.env.SMTP_USER || !process.env.SMTP_PASS) {
+        return false;
+      }
+      if (!this.transporter) this.initTransporter();
+      if (!this.transporter) return false;
+
+      const devs = Array.isArray(assigned_devices) && assigned_devices.length
+        ? assigned_devices.join(', ')
+        : (deviceId || 'esp32_01');
+
+      const passRow = password
+        ? `<div class="row"><span class="label">Mật khẩu tạm thời:</span> <span class="val" style="color: #0284c7;">${password}</span></div>`
+        : `<div class="row"><span class="label">Mật khẩu:</span> <span class="val" style="color: #10b981;">(Giữ nguyên mật khẩu hiện tại)</span></div>`;
+
+      const htmlContent = `
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <style>
+    body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; background: #f8fafc; margin: 0; padding: 24px; }
+    .card { max-width: 560px; margin: 0 auto; background: #ffffff; border-radius: 16px; overflow: hidden; box-shadow: 0 10px 30px rgba(0,0,0,0.06); border: 1px solid #e2e8f0; }
+    .header { background: linear-gradient(135deg, #0284c7, #38bdf8); padding: 32px 24px; text-align: center; color: #ffffff; }
+    .header h1 { margin: 0; font-size: 24px; font-weight: 800; }
+    .header p { margin: 6px 0 0; opacity: 0.95; font-size: 13px; }
+    .content { padding: 32px 28px; color: #0f172a; line-height: 1.6; }
+    .box { background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 12px; padding: 20px; margin: 20px 0; }
+    .row { display: flex; justify-content: space-between; margin-bottom: 10px; font-size: 14px; }
+    .row:last-child { margin-bottom: 0; }
+    .label { color: #64748b; font-weight: 500; }
+    .val { color: #0f172a; font-weight: 700; font-family: 'Courier New', monospace; }
+    .btn { display: inline-block; background: #0284c7; color: #ffffff !important; padding: 12px 24px; border-radius: 8px; text-decoration: none; font-weight: 600; margin-top: 16px; }
+    .footer { background: #f8fafc; padding: 18px; text-align: center; font-size: 12px; color: #94a3b8; border-top: 1px solid #e2e8f0; }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <div class="header">
+      <h1>AeroDry IoT</h1>
+      <p>Hệ Thống Giàn Phơi Thông Minh (SmartBreeze Pro) - Quản Trị Viên</p>
+    </div>
+    <div class="content">
+      <h2 style="margin-top: 0; font-size: 18px; color: #0f172a;">Thông Tin Tài Khoản & Bàn Giao Thiết Bị</h2>
+      <p>Kính chào Quý khách <strong>${fullName || 'Quý khách'}</strong>,</p>
+      <p>Tài khoản của Quý khách đã được cập nhật thành công trên hệ thống AeroDry IoT với thông tin như sau:</p>
+      
+      <div class="box">
+        <div class="row"><span class="label">Tài khoản Email:</span> <span class="val">${email}</span></div>
+        <div class="row"><span class="label">Thiết bị sở hữu:</span> <span class="val">${devs}</span></div>
+        ${passRow}
+        <div class="row"><span class="label">Web Dashboard:</span> <span class="val">http://localhost:1880/ui</span></div>
+      </div>
+
+      <p style="font-size: 13px; color: #64748b;">
+        🔒 Quý khách có thể truy cập Web Dashboard bất kỳ lúc nào để theo dõi và điều khiển giàn phơi thông minh.
+      </p>
+
+      <div style="text-align: center; margin-top: 24px;">
+        <a href="http://localhost:1880/ui" class="btn">Mở Web Dashboard Điều Khiển</a>
+      </div>
+    </div>
+    <div class="footer">
+      Email tự động được gửi từ Quản Trị Viên AeroDry IoT Nhóm 21 · Vui lòng không trả lời thư này.
+    </div>
+  </div>
+</body>
+</html>
+      `;
+
+      await this.transporter.sendMail({
+        from: `"AeroDry IoT - Quản Trị" <${process.env.SMTP_USER}>`,
+        to: email,
+        subject: `[AeroDry IoT] Thông tin bàn giao / cập nhật thiết bị: ${devs}`,
+        html: htmlContent
+      });
+      return true;
+    } catch (err) {
+      console.warn(`[AuthService] Không thể gửi email bàn giao: ${err.message}`);
+      return false;
     }
   }
 }

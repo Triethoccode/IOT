@@ -268,6 +268,305 @@
     return [Math.floor(seconds/3600), Math.floor(seconds/60)%60, Math.floor(seconds)%60].map(n => String(n).padStart(2,'0')).join(':');
   }
 
+  
+  // =========================================================================
+  // ADMIN PORTAL & PROVISIONING FUNCTIONS
+  // =========================================================================
+  let adminOverviewData = { users: [], devices: [] };
+  let currentProvDevices = [];
+
+  window.adSwitchView = function(viewName) {
+    const isDash = viewName === 'dashboard';
+    if (el('view-dashboard')) el('view-dashboard').style.display = isDash ? 'block' : 'none';
+    if (el('view-admin')) el('view-admin').style.display = isDash ? 'none' : 'block';
+
+    if (el('ad-nav-dashboard')) {
+      el('ad-nav-dashboard').style.backgroundColor = isDash ? 'var(--accent-soft)' : 'transparent';
+      el('ad-nav-dashboard').style.color = isDash ? 'var(--accent)' : 'var(--text-secondary)';
+      el('ad-nav-dashboard').style.borderColor = isDash ? 'var(--accent)' : 'var(--border)';
+    }
+    if (el('ad-nav-admin')) {
+      el('ad-nav-admin').style.backgroundColor = !isDash ? 'rgba(139, 92, 246, 0.14)' : 'transparent';
+      el('ad-nav-admin').style.color = !isDash ? '#8b5cf6' : 'var(--text-secondary)';
+      el('ad-nav-admin').style.borderColor = !isDash ? '#8b5cf6' : 'var(--border)';
+    }
+
+    if (!isDash) {
+      window.adRefreshAdminOverview();
+    }
+  };
+
+  window.adRefreshAdminOverview = async function() {
+    const tbody = el('ad-admin-table-body');
+    if (tbody) tbody.innerHTML = '<tr><td colspan="6" style="padding: 24px; text-align: center; color: var(--text-muted);">Đang tải dữ liệu từ Cloud...</td></tr>';
+
+    try {
+      const res = await fetch('/api/admin/overview');
+      const data = await res.json();
+      if (data.ok) {
+        adminOverviewData = data;
+        renderAdminOverview();
+      } else {
+        window.adShowToast(data.message || 'Không thể tải dữ liệu quản trị.', 'error');
+      }
+    } catch (err) {
+      window.adShowToast('Lỗi kết nối máy chủ quản trị.', 'error');
+    }
+  };
+
+  function renderAdminOverview() {
+    const { users = [], devices = [] } = adminOverviewData;
+    text('ad-admin-stat-devices', String(devices.length));
+    text('ad-admin-stat-users', String(users.length));
+    const onlineCount = devices.filter(d => (d.status || '').toUpperCase() === 'ONLINE').length;
+    text('ad-admin-stat-online', String(onlineCount));
+
+    window.adFilterAdminTable();
+  }
+
+  window.adFilterAdminTable = function() {
+    const tbody = el('ad-admin-table-body');
+    if (!tbody) return;
+    const filter = (el('ad-admin-search-input')?.value || '').trim().toLowerCase();
+
+    const { devices = [], users = [] } = adminOverviewData;
+    const userMap = new Map();
+    for (const u of users) {
+      if (u.email) userMap.set(u.email.trim().toLowerCase(), u);
+    }
+
+    const filtered = devices.filter(d => {
+      const idMatch = (d.device_id || '').toLowerCase().includes(filter);
+      const emailMatch = (d.owner_email || '').toLowerCase().includes(filter);
+      const nameMatch = (d.owner_name || '').toLowerCase().includes(filter);
+      return idMatch || emailMatch || nameMatch;
+    });
+
+    if (filtered.length === 0) {
+      tbody.innerHTML = '<tr><td colspan="6" style="padding: 24px; text-align: center; color: var(--text-muted);">Không tìm thấy thiết bị hoặc người dùng phù hợp.</td></tr>';
+      return;
+    }
+
+    let rowsHtml = '';
+    for (const d of filtered) {
+      const isOnline = (d.status || '').toUpperCase() === 'ONLINE';
+      const statusBadge = isOnline
+        ? '<span style="display: inline-flex; align-items: center; gap: 5px; color: #10b981; font-weight: 700; background: rgba(16,185,129,0.1); padding: 3px 8px; border-radius: 999px; font-size: 11px;"><span style="width: 6px; height: 6px; border-radius: 50%; background: #10b981;"></span>ONLINE</span>'
+        : '<span style="display: inline-flex; align-items: center; gap: 5px; color: #94a3b8; font-weight: 600; background: rgba(148,163,184,0.1); padding: 3px 8px; border-radius: 999px; font-size: 11px;"><span style="width: 6px; height: 6px; border-radius: 50%; background: #94a3b8;"></span>OFFLINE</span>';
+
+      const user = userMap.get((d.owner_email || '').trim().toLowerCase());
+      const ownerName = d.owner_name || user?.fullName || 'Chưa gán';
+      const ownerEmail = d.owner_email || '—';
+
+      rowsHtml += `
+        <tr style="border-bottom: 1px solid var(--border);">
+          <td style="padding: 12px 16px; font-weight: 700; font-family: 'JetBrains Mono', monospace; color: var(--accent);">
+            ${d.device_id}
+          </td>
+          <td style="padding: 12px 16px; color: var(--text-secondary);">
+            ${d.model || 'SmartBreeze Pro V1'}
+          </td>
+          <td style="padding: 12px 16px;">
+            ${statusBadge}
+          </td>
+          <td style="padding: 12px 16px; color: var(--text-primary); font-weight: 500;">
+            ${ownerEmail}
+          </td>
+          <td style="padding: 12px 16px; color: var(--text-secondary);">
+            ${ownerName}
+          </td>
+          <td style="padding: 12px 16px; text-align: right;">
+            <button type="button" onclick="window.adEditCustomerInForm('${ownerEmail}', '${d.device_id}')" class="ad-btn-chip" style="padding: 5px 12px; font-size: 12px; border-color: var(--accent); color: var(--accent) !important;">
+              <span class="material-symbols-outlined" style="font-size: 15px; color: var(--accent) !important;">edit</span>
+              Cấp phát / Sửa
+            </button>
+          </td>
+        </tr>
+      `;
+    }
+    tbody.innerHTML = rowsHtml;
+  };
+
+  function renderProvDeviceBadges() {
+    const container = el('ad-prov-device-badges');
+    if (!container) return;
+    if (currentProvDevices.length === 0) {
+      container.innerHTML = '<span style="font-size: 12px; color: var(--text-muted); font-style: italic;">Chưa có thiết bị nào được gán. Hãy thêm mã thiết bị bên dưới.</span>';
+      return;
+    }
+    let html = '';
+    for (const dev of currentProvDevices) {
+      html += `
+        <span style="display: inline-flex; align-items: center; gap: 6px; background-color: var(--accent-soft); border: 1px solid var(--accent); color: var(--accent) !important; padding: 4px 10px; border-radius: 999px; font-size: 12px; font-weight: 700; font-family: 'JetBrains Mono', monospace;">
+          ${dev}
+          <button type="button" onclick="window.adRemoveDeviceFromProvision('${dev}')" style="background: none; border: none; padding: 0; cursor: pointer; display: flex; align-items: center; color: var(--accent);" title="Gỡ thiết bị">
+            <span class="material-symbols-outlined" style="font-size: 15px;">close</span>
+          </button>
+        </span>
+      `;
+    }
+    container.innerHTML = html;
+  }
+
+  window.adAddDeviceToProvision = function() {
+    const input = el('ad-prov-new-device');
+    const val = (input?.value || '').trim();
+    if (!val) {
+      window.adShowToast('Vui lòng nhập mã thiết bị (ví dụ: esp32_03).', 'error');
+      return;
+    }
+    if (currentProvDevices.includes(val)) {
+      window.adShowToast('Thiết bị này đã có trong danh sách sở hữu.', 'info');
+      return;
+    }
+    currentProvDevices.push(val);
+    renderProvDeviceBadges();
+    if (input) input.value = '';
+  };
+
+  window.adRemoveDeviceFromProvision = function(devId) {
+    currentProvDevices = currentProvDevices.filter(d => d !== devId);
+    renderProvDeviceBadges();
+  };
+
+  window.adGenerateAutoPass = function() {
+    const num = Math.floor(100000 + Math.random() * 900000);
+    const pass = `AeroDry@${num}!`;
+    if (el('ad-prov-password')) el('ad-prov-password').value = pass;
+    window.adShowToast('Đã sinh mật khẩu an toàn: ' + pass, 'info');
+  };
+
+  window.adToggleKeepPassword = function(keep) {
+    if (el('ad-prov-pass-inputs')) {
+      el('ad-prov-pass-inputs').style.display = keep ? 'none' : 'block';
+    }
+  };
+
+  window.adLookupCustomerEmail = async function() {
+    const emailInput = el('ad-prov-email');
+    const email = (emailInput?.value || '').trim();
+    if (!email || !email.includes('@')) return;
+
+    const statusEl = el('ad-prov-lookup-status');
+    const hintEl = el('ad-prov-lookup-hint');
+    if (statusEl) {
+      statusEl.style.display = 'block';
+      statusEl.textContent = 'Đang tra cứu...';
+      statusEl.style.color = 'var(--text-muted)';
+    }
+
+    try {
+      const res = await fetch('/api/admin/lookup', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email })
+      });
+      const data = await res.json();
+      if (data.ok && data.exists && data.user) {
+        const u = data.user;
+        if (statusEl) {
+          statusEl.textContent = 'Khách hàng cũ';
+          statusEl.style.color = '#10b981';
+        }
+        if (hintEl) hintEl.textContent = 'Tài khoản đã có trong hệ thống. Đang hiển thị sào sở hữu và họ tên.';
+        if (el('ad-prov-name')) el('ad-prov-name').value = u.fullName || '';
+        currentProvDevices = Array.isArray(u.assigned_devices) && u.assigned_devices.length ? [...u.assigned_devices] : (u.deviceId ? [u.deviceId] : []);
+        renderProvDeviceBadges();
+
+        if (el('ad-prov-keep-pass-row')) el('ad-prov-keep-pass-row').style.display = 'block';
+        if (el('ad-prov-keep-pass-checkbox')) el('ad-prov-keep-pass-checkbox').checked = true;
+        window.adToggleKeepPassword(true);
+      } else {
+        if (statusEl) {
+          statusEl.textContent = 'Khách hàng mới';
+          statusEl.style.color = 'var(--accent)';
+        }
+        if (hintEl) hintEl.textContent = 'Tài khoản mới. Vui lòng nhập họ tên, mật khẩu ban đầu và gán thiết bị.';
+        if (el('ad-prov-keep-pass-row')) el('ad-prov-keep-pass-row').style.display = 'none';
+        window.adToggleKeepPassword(false);
+        if (!el('ad-prov-password')?.value) window.adGenerateAutoPass();
+      }
+    } catch (err) {
+      if (statusEl) statusEl.style.display = 'none';
+    }
+  };
+
+  window.adEditCustomerInForm = function(email, defaultDevice) {
+    if (el('ad-prov-email')) {
+      el('ad-prov-email').value = email;
+      window.adLookupCustomerEmail();
+    }
+    const sec = el('ad-provision-section');
+    if (sec) sec.scrollIntoView({ behavior: 'smooth' });
+  };
+
+  window.adResetProvisionForm = function() {
+    if (el('ad-form-provision')) el('ad-form-provision').reset();
+    currentProvDevices = [];
+    renderProvDeviceBadges();
+    if (el('ad-prov-lookup-status')) el('ad-prov-lookup-status').style.display = 'none';
+    if (el('ad-prov-keep-pass-row')) el('ad-prov-keep-pass-row').style.display = 'none';
+    window.adToggleKeepPassword(false);
+  };
+
+  window.adSubmitProvision = async function(event) {
+    if (event) event.preventDefault();
+    const email = (el('ad-prov-email')?.value || '').trim();
+    const fullName = (el('ad-prov-name')?.value || '').trim();
+    const keepPass = el('ad-prov-keep-pass-checkbox')?.checked === true && el('ad-prov-keep-pass-row')?.style.display !== 'none';
+    const password = (el('ad-prov-password')?.value || '').trim();
+    const sendEmail = el('ad-prov-send-email')?.checked === true;
+
+    if (!email || !email.includes('@')) {
+      window.adShowToast('Vui lòng nhập email hợp lệ.', 'error');
+      return;
+    }
+    if (!fullName) {
+      window.adShowToast('Vui lòng nhập họ tên khách hàng.', 'error');
+      return;
+    }
+    if (!keepPass && (!password || password.length < 8)) {
+      window.adShowToast('Mật khẩu phải có độ dài tối thiểu 8 ký tự.', 'error');
+      return;
+    }
+    if (currentProvDevices.length === 0) {
+      window.adShowToast('Vui lòng gán ít nhất 1 thiết bị cho khách hàng.', 'error');
+      return;
+    }
+
+    const btn = el('ad-btn-prov-submit');
+    const origHtml = btn ? btn.innerHTML : '';
+    if (btn) { btn.disabled = true; btn.textContent = 'Đang đồng bộ Cloud...'; }
+
+    try {
+      const res = await fetch('/api/admin/provision', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          email,
+          fullName,
+          role: 'customer',
+          assigned_devices: currentProvDevices,
+          password: keepPass ? null : password,
+          keepExistingPassword: keepPass,
+          sendEmail
+        })
+      });
+      const data = await res.json();
+      if (data.ok) {
+        window.adShowToast(data.message || 'Cấp phát thiết bị thành công!', 'success');
+        window.adRefreshAdminOverview();
+        window.adResetProvisionForm();
+      } else {
+        window.adShowToast(data.message || 'Lỗi cấp phát thiết bị.', 'error');
+      }
+    } catch (err) {
+      window.adShowToast('Lỗi kết nối máy chủ cấp phát.', 'error');
+    } finally {
+      if (btn) { btn.disabled = false; btn.innerHTML = origHtml; }
+    }
+  };
+  
   function render() {
     el('view-login').style.display = state.authenticated ? 'none' : 'flex';
     el('view-dashboard').style.display = state.authenticated ? 'block' : 'none';
@@ -320,12 +619,17 @@
       if (p.ok) {
         state.email = p.email || state.loginEmailAttempt || (el('ad-login-email') ? el('ad-login-email').value : '') || 'Tài khoản';
         state.deviceId = p.deviceId || 'esp32_01';
+        state.role = p.role || 'customer';
+        try { localStorage.setItem('aerodry_user_role', state.role); } catch (_) {}
         try {
           localStorage.setItem('aerodry_user_email', state.email);
           localStorage.setItem('aerodry_device_id', state.deviceId);
         } catch (_) {}
         text('ad-user-name', state.email);
         text('ad-device-badge', 'Thiết bị: ' + state.deviceId);
+    if (el('ad-nav-admin')) {
+      el('ad-nav-admin').style.display = state.role === 'admin' ? 'inline-flex' : 'none';
+    }
         window.adClearLoginError();
         window.adShowToast(p.message || 'Đăng nhập thành công!', 'success');
       } else {
@@ -377,6 +681,8 @@
         state.deviceId = savedDevice;
         text('ad-device-badge', 'Thiết bị: ' + savedDevice);
       }
+      const savedRole = localStorage.getItem('aerodry_user_role');
+      if (savedRole) state.role = savedRole;
     } catch (_) {}
     theme();
     render();

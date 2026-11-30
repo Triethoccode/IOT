@@ -415,6 +415,42 @@ class FirestoreService {
   }
 
   /**
+   * Lấy danh sách toàn bộ thiết bị (Cloud Firestore với fallback MemoryStore)
+   */
+  async getAllDevices() {
+    this.initFirebase();
+    if (this.db) {
+      try {
+        const snap = await this.db.collection(this.config.firestore.collections.devices || 'devices').get();
+        const devices = [];
+        snap.forEach(doc => devices.push({ device_id: doc.id, ...doc.data() }));
+        if (devices.length > 0) return devices;
+      } catch (err) {
+        // Fallback sang memoryStore
+      }
+    }
+    return Array.from(this.memoryStore.devices.values());
+  }
+
+  /**
+   * Lấy danh sách toàn bộ người dùng (Cloud Firestore với fallback MemoryStore)
+   */
+  async getAllUsers() {
+    this.initFirebase();
+    if (this.db) {
+      try {
+        const snap = await this.db.collection(this.config.firestore.collections.users || 'users').get();
+        const users = [];
+        snap.forEach(doc => users.push({ user_id: doc.id, ...doc.data() }));
+        if (users.length > 0) return users;
+      } catch (err) {
+        // Fallback sang memoryStore
+      }
+    }
+    return Array.from(this.memoryStore.users.values());
+  }
+
+  /**
    * Lưu hoặc cập nhật thông tin người dùng kèm device_id vào collection `users`
    */
   async setUserProfile(userId, userData) {

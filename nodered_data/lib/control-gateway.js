@@ -84,10 +84,11 @@ class ControlGateway {
 
     const deviceId = (typeof verifyResult === 'object' && verifyResult?.deviceId) ? verifyResult.deviceId : this.deviceId;
     const fullName = (typeof verifyResult === 'object' && verifyResult?.fullName) ? verifyResult.fullName : undefined;
+    const role = (typeof verifyResult === 'object' && verifyResult?.role) ? verifyResult.role : 'customer';
 
     this.sessions.delete(socket);
     if (ok) {
-      this.sessions.set(socket, { expires: now + this.sessionMs, simulation: false, email: p.email, deviceId, fullName });
+      this.sessions.set(socket, { expires: now + this.sessionMs, simulation: false, email: p.email, deviceId, fullName, role });
       this.lastAuthenticatedEmail = p.email;
     }
     return {
@@ -99,7 +100,8 @@ class ControlGateway {
         message,
         email: ok ? p.email : undefined,
         deviceId: ok ? deviceId : undefined,
-        fullName: ok ? fullName : undefined
+        fullName: ok ? fullName : undefined,
+        role: ok ? role : undefined
       }
     };
   }
