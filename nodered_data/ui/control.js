@@ -262,7 +262,19 @@
         }
       } else if (action === 'SET_MODE') {
         state.control_mode = params.mode;
-        window.adShowToast('Chế độ: Đã chuyển sang ' + (state.control_mode === 'AUTO' ? 'Tự động' : 'Thủ công'), 'info');
+        if (state.control_mode === 'AUTO') {
+          state.light_mode = 'AUTO';
+          if (state.weather_type === 'NANG_RAO' || (state.humidity != null && state.humidity < 70 && !state.rain_percent)) {
+            state.light_active = false;
+            state.rack_state = 1;
+          } else {
+            state.light_active = true;
+            if (state.rain_percent >= 30 || state.weather_type === 'DO_AM_CAO' || state.weather_type === 'MUA_RAO_LON') {
+              state.rack_state = 0;
+            }
+          }
+        }
+        window.adShowToast('Chế độ: Đã chuyển sang ' + (state.control_mode === 'AUTO' ? 'Tự động (theo thời tiết)' : 'Thủ công'), 'info');
       } else if (action === 'RESET_COUNTER') {
         state.drying_seconds = 0;
         window.adShowToast('Đã bắt đầu mẻ phơi mới (Bộ đếm về 00:00:00)', 'success');
@@ -411,6 +423,10 @@
     if (type === 'HEAVY_RAIN' || type === 'SHOWER') {
       state.rack_state = 0;
       state.fan_active = true;
+      if (state.control_mode === 'AUTO') {
+        state.light_active = true;
+        state.light_mode = 'AUTO';
+      }
       if (el('ad-rain-banner')) el('ad-rain-banner').style.display = 'block';
       text('ad-rain-banner-text', '⛈️ [DEMO] Phát hiện trời mưa (' + values[2] + '%)! Đã tự động thu sào vào mái hiên và bật quạt sấy.');
       window.adShowToast('⛈️ Phát hiện trời mưa! Đã tự thu sào và đang gửi Email cảnh báo...', 'error');
@@ -432,6 +448,10 @@
       } catch (_) {}
     } else if (type === 'HUMIDITY') {
       if (el('ad-rain-banner')) el('ad-rain-banner').style.display = 'none';
+      if (state.control_mode === 'AUTO') {
+        state.light_active = true;
+        state.light_mode = 'AUTO';
+      }
       window.adShowToast('🌫️ Độ ẩm cao kéo dài (88%)! Đang gửi Email cảnh báo...', 'info');
 
       try {
@@ -457,8 +477,10 @@
       if (state.control_mode === 'AUTO') {
         state.rack_state = 1;
         state.fan_active = false;
+        state.light_active = false;
+        state.light_mode = 'AUTO';
       }
-      window.adShowToast('☀️ Trời nắng ráo! Sào mở ra 90° đón nắng.', 'success');
+      window.adShowToast('☀️ Trời nắng ráo! Sào mở ra ngoài trời đón nắng, tắt đèn và quạt.', 'success');
     }
 
     send('aerodry/g21/sim/esp32_01/telemetry', {
@@ -859,7 +881,7 @@
     text('ad-auto-label', state.control_mode === 'AUTO' ? 'Tự động' : 'Thủ công');
     text('ad-sim-label', state.simulation ? 'Đang bật' : 'Đang tắt');
     text('ad-fan-label', state.fan_active ? 'Đang bật' : 'Đang tắt');
-    text('ad-light-label', (state.light_active ? 'Đang bật' : 'Đang tắt')+' · '+state.light_mode);
+    text('ad-light-label', state.light_active ? (state.light_mode === 'AUTO' ? 'Đang bật (Tự động)' : 'Đang bật (Thủ công)') : (state.light_mode === 'AUTO' ? 'Đang tắt (Tự động)' : 'Đang tắt (Thủ công)'));
     text('ad-fast-dry-label', state.demo_fast_dry ? 'Demo: chờ khô 10 giây' : 'Chuẩn: chờ khô 180 giây');
     for (const [id, on] of [['ad-sw-auto',state.control_mode==='AUTO'],['ad-sw-sim',state.simulation],['ad-sw-fan',state.fan_active],['ad-sw-light',state.light_active]]) el(id)?.classList.toggle('on',on);
     el('ad-fan-icon')?.classList.toggle('spin',state.fan_active);
