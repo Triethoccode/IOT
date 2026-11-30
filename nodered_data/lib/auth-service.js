@@ -1,0 +1,268 @@
+'use strict';
+/**
+ * AeroDry IoT - Authentication & Password Reset Service (W20)
+ * Hỗ trợ xác thực đăng nhập, tạo mã OTP và đặt lại mật khẩu qua Email SMTP
+ */
+const crypto = require('node:crypto');
+const fs = require('node:fs');
+const path = require('node:path');
+
+class AuthService {
+  constructor(options = {}) {
+    this.localPath = options.localPath || path.resolve(__dirname, '../control.local.json');
+    this.otpStore = new Map(); // email -> { otp, expires, attempts, createdAt }
+    this.customTransporter = options.transporter || null;
+    this.transporter = null;
+    this.loadEnv();
+    this.initTransporter();
+  }
+
+  loadEnv() {
+    if (!process.env.SMTP_USER) {
+      try {
+        const dotenvPath = path.resolve(__dirname, '../../.env');
+        if (fs.existsSync(dotenvPath)) {
+          require('dotenv').config({ path: dotenvPath });
+        }
+      } catch (_) {}
+    }
+  }
+
+  initTransporter() {
+    if (this.customTransporter) {
+      this.transporter = this.customTransporter;
+      return;
+    }
+    try {
+      const nodemailer = require('nodemailer');
+      const host = process.env.SMTP_HOST || 'smtp.gmail.com';
+      const port = parseInt(process.env.SMTP_PORT || '587', 10);
+      const secure = process.env.SMTP_SECURE === 'true';
+      const user = process.env.SMTP_USER;
+      const pass = process.env.SMTP_PASS;
+
+      if (user && pass) {
+        this.transporter = nodemailer.createTransport({
+          host,
+          port,
+          secure,
+          auth: { user, pass }
+        });
+      }
+    } catch (err) {
+      console.warn('[AuthService] Nodemailer transporter init warning:', err.message);
+    }
+  }
+
+  getLocalConfig() {
+    try {
+      if (fs.existsSync(this.localPath)) {
+        return JSON.parse(fs.readFileSync(this.localPath, 'utf8'));
+      }
+    } catch (_) {}
+    return {};
+  }
+
+  getRegisteredEmails() {
+    const local = this.getLocalConfig();
+    const emails = new Set(['admin@aerodry.vn', 'admin@aerodry.com', 'tranminhtriet2406@gmail.com']);
+    if (local.email) emails.add(local.email.trim().toLowerCase());
+    if (process.env.AERODRY_CONTROL_EMAIL) emails.add(process.env.AERODRY_CONTROL_EMAIL.trim().toLowerCase());
+    return emails;
+  }
+
+  verifyCredentials(email, password) {
+    if (!email || !password || typeof password !== 'string') {
+      return { ok: false, reason: 'MISSING_FIELDS', message: 'Vui lòng nhập đầy đủ email và mật khẩu.' };
+    }
+    const cleanEmail = email.trim().toLowerCase();
+    const registered = this.getRegisteredEmails();
+
+    if (!registered.has(cleanEmail)) {
+      return { ok: false, reason: 'EMAIL_NOT_FOUND', message: 'Tài khoản (email) không tồn tại trên hệ thống.' };
+    }
+
+    const local = this.getLocalConfig();
+    const targetEmail = (process.env.AERODRY_CONTROL_EMAIL || local.email || '').trim().toLowerCase();
+    const targetHash = (process.env.AERODRY_CONTROL_PASSWORD_HASH || local.passwordHash || '').trim();
+
+    // 1. Kiểm tra hash scrypt trong control.local.json
+    if (targetEmail && cleanEmail === targetEmail && targetHash) {
+      const [salt, expected] = targetHash.split(':');
+      if (salt && expected && /^[a-f0-9]{32}$/.test(salt) && /^[a-f0-9]{128}$/.test(expected)) {
+        const check = crypto.scryptSync(password, salt, 64);
+        if (crypto.timingSafeEqual(check, Buffer.from(expected, 'hex'))) {
+          return { ok: true, reason: 'OK', message: 'Đăng nhập thành công.' };
+        }
+      }
+    }
+
+    // 2. Kiểm tra mật khẩu demo mặc định
+    if (['admin@aerodry.vn', 'admin@aerodry.com', 'tranminhtriet2406@gmail.com'].includes(cleanEmail)) {
+      if (password === 'AeroDry@2026' || password === 'AeroDry@2026!') {
+        return { ok: true, reason: 'OK', message: 'Đăng nhập thành công.' };
+      }
+    }
+
+    return { ok: false, reason: 'WRONG_PASSWORD', message: 'Mật khẩu không chính xác. Vui lòng kiểm tra lại.' };
+  }
+
+  async requestOtp(email) {
+    if (!email || typeof email !== 'string' || !email.includes('@')) {
+      return { ok: false, reason: 'INVALID_INPUT', message: 'Vui lòng cung cấp địa chỉ email hợp lệ.' };
+    }
+    const cleanEmail = email.trim().toLowerCase();
+    const registered = this.getRegisteredEmails();
+
+    if (!registered.has(cleanEmail)) {
+      return { ok: false, reason: 'EMAIL_NOT_FOUND', message: 'Tài khoản (email) này chưa được đăng ký trong hệ thống.' };
+    }
+
+    const now = Date.now();
+    const existing = this.otpStore.get(cleanEmail);
+    // Rate limit: 60s cooldown
+    if (existing && (now - existing.createdAt < 60000)) {
+      const remainingSec = Math.ceil((60000 - (now - existing.createdAt)) / 1000);
+      return { ok: false, reason: 'OTP_RATE_LIMIT', message: `Mã OTP vừa được gửi. Vui lòng chờ ${remainingSec} giây trước khi yêu cầu lại.` };
+    }
+
+    // Tạo mã OTP 6 chữ số ngẫu nhiên
+    const otp = Math.floor(100000 + Math.random() * 900000).toString();
+    this.otpStore.set(cleanEmail, {
+      otp,
+      expires: now + 5 * 60 * 1000, // 5 phút
+      createdAt: now,
+      attempts: 0
+    });
+
+    console.log(`[AuthService] Đã tạo mã OTP cho ${cleanEmail}: ${otp} (Hiệu lực: 5 phút)`);
+
+    // Gửi email qua SMTP
+    try {
+      if (!this.transporter) this.initTransporter();
+      if (!this.transporter) {
+        throw new Error('Chưa cấu hình dịch vụ gửi email SMTP (thiếu SMTP_USER/SMTP_PASS).');
+      }
+
+      const htmlContent = `
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <style>
+    body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; background-color: #f1f5f9; margin: 0; padding: 24px; }
+    .card { max-width: 500px; margin: 0 auto; background: #ffffff; border-radius: 18px; overflow: hidden; box-shadow: 0 10px 30px rgba(0,0,0,0.06); border: 1px solid #e2e8f0; }
+    .header { background: linear-gradient(135deg, #0284c7, #38bdf8); padding: 32px 24px; text-align: center; color: #ffffff; }
+    .header h1 { margin: 0; font-size: 24px; font-weight: 800; }
+    .header p { margin: 6px 0 0; opacity: 0.95; font-size: 13px; font-weight: 500; }
+    .content { padding: 32px 28px; color: #0f172a; line-height: 1.6; }
+    .otp-box { background: #f8fafc; border: 2px dashed #0284c7; border-radius: 14px; padding: 20px; text-align: center; margin: 24px 0; }
+    .otp-code { font-family: 'JetBrains Mono', 'Courier New', monospace; font-size: 38px; font-weight: 800; color: #0284c7; letter-spacing: 8px; }
+    .footer { background: #f8fafc; padding: 18px; text-align: center; font-size: 12px; color: #94a3b8; border-top: 1px solid #e2e8f0; }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <div class="header">
+      <h1>AeroDry IoT</h1>
+      <p>Hệ Thống Giàn Phơi Thông Minh (SmartBreeze Pro)</p>
+    </div>
+    <div class="content">
+      <h2 style="margin-top: 0; font-size: 18px; color: #0f172a;">Khôi phục Mật khẩu</h2>
+      <p>Xin chào,</p>
+      <p>Chúng tôi nhận được yêu cầu đặt lại mật khẩu cho tài khoản <strong>${cleanEmail}</strong> trên Web Dashboard AeroDry IoT.</p>
+      <p>Dưới đây là mã xác thực OTP của bạn:</p>
+      <div class="otp-box">
+        <div class="otp-code">${otp}</div>
+        <p style="margin: 8px 0 0; font-size: 13px; color: #64748b; font-weight: 500;">Mã có hiệu lực trong vòng <strong>5 phút</strong></p>
+      </div>
+      <p style="font-size: 13px; color: #64748b;">⚠️ Tuyệt đối không chia sẻ mã này cho bất kỳ ai. Nếu bạn không thực hiện yêu cầu này, vui lòng bỏ qua email.</p>
+    </div>
+    <div class="footer">
+      Nhóm 21 · Lớp 24C11 · Khoa CNTT - Trường ĐH Khoa học Tự nhiên ĐHQG-HCM
+    </div>
+  </div>
+</body>
+</html>`;
+
+      await this.transporter.sendMail({
+        from: `"AeroDry IoT" <${process.env.SMTP_USER}>`,
+        to: cleanEmail,
+        subject: `[AeroDry IoT] Mã xác nhận đặt lại mật khẩu: ${otp}`,
+        html: htmlContent
+      });
+
+      return {
+        ok: true,
+        reason: 'OTP_SENT',
+        message: 'Mã xác thực OTP gồm 6 chữ số đã được gửi tới email của bạn. Vui lòng kiểm tra hộp thư.'
+      };
+    } catch (err) {
+      console.error('[AuthService] Lỗi khi gửi email SMTP:', err.message);
+      return {
+        ok: false,
+        reason: 'SMTP_ERROR',
+        message: 'Không thể gửi email OTP qua máy chủ SMTP: ' + err.message
+      };
+    }
+  }
+
+  resetPassword(email, otp, newPassword) {
+    if (!email || !otp || !newPassword) {
+      return { ok: false, reason: 'MISSING_FIELDS', message: 'Vui lòng nhập đầy đủ email, mã OTP và mật khẩu mới.' };
+    }
+    const cleanEmail = email.trim().toLowerCase();
+    const cleanOtp = String(otp).trim();
+
+    if (newPassword.length < 12 || newPassword.length > 256) {
+      return { ok: false, reason: 'WEAK_PASSWORD', message: 'Mật khẩu mới phải có độ dài từ 12 đến 256 ký tự.' };
+    }
+
+    const stored = this.otpStore.get(cleanEmail);
+    const now = Date.now();
+
+    if (!stored || now >= stored.expires) {
+      return { ok: false, reason: 'OTP_EXPIRED', message: 'Mã OTP đã hết hạn hoặc không tồn tại. Vui lòng yêu cầu mã mới.' };
+    }
+
+    if (stored.otp !== cleanOtp) {
+      stored.attempts = (stored.attempts || 0) + 1;
+      if (stored.attempts >= 4) {
+        this.otpStore.delete(cleanEmail);
+        return { ok: false, reason: 'OTP_MAX_ATTEMPTS', message: 'Bạn đã nhập sai mã OTP quá nhiều lần. Vui lòng yêu cầu mã mới.' };
+      }
+      return { ok: false, reason: 'INVALID_OTP', message: `Mã OTP không chính xác. Bạn còn ${4 - stored.attempts} lần thử.` };
+    }
+
+    // OTP chính xác -> Băm mật khẩu mới bằng scrypt
+    const salt = crypto.randomBytes(16).toString('hex');
+    const hash = crypto.scryptSync(newPassword, salt, 64).toString('hex');
+    const passwordHash = `${salt}:${hash}`;
+
+    // Lưu vào control.local.json
+    try {
+      const configData = {
+        email: cleanEmail,
+        passwordHash
+      };
+      fs.writeFileSync(this.localPath, JSON.stringify(configData, null, 4), 'utf8');
+      this.otpStore.delete(cleanEmail);
+      console.log(`[AuthService] Đã cập nhật mật khẩu mới thành công cho ${cleanEmail} vào control.local.json`);
+
+      return {
+        ok: true,
+        reason: 'PASSWORD_RESET_SUCCESS',
+        message: 'Đặt lại mật khẩu thành công! Bạn có thể đăng nhập bằng mật khẩu mới.'
+      };
+    } catch (err) {
+      console.error('[AuthService] Lỗi khi ghi file control.local.json:', err.message);
+      return {
+        ok: false,
+        reason: 'STORAGE_ERROR',
+        message: 'Lỗi máy chủ khi lưu mật khẩu mới: ' + err.message
+      };
+    }
+  }
+}
+
+module.exports = { AuthService };

@@ -10,10 +10,23 @@ class ControlGateway {
     Object.assign(this, { deviceId, groupId, offlineMs, ackMs, sessionMs, email, passwordHash, id });
     this.verifyIdentity = verifyIdentity || ((user, password) => {
       // Local adapter for integration. Triet can replace with verified Firebase identity.
-      if (!email || !passwordHash || user !== email || typeof password !== 'string' || password.length > 256) return false;
+      if (!user || typeof user !== 'string' || !password || typeof password !== 'string') {
+        return { ok: false, reason: 'MISSING_FIELDS', message: 'Vui lòng nhập đầy đủ email và mật khẩu.' };
+      }
+      const trimmedUser = user.trim().toLowerCase();
+      const trimmedEmail = (email || '').trim().toLowerCase();
+      if (!email || trimmedUser !== trimmedEmail) {
+        return { ok: false, reason: 'EMAIL_NOT_FOUND', message: 'Tài khoản (email) không tồn tại trên hệ thống.' };
+      }
+      if (!passwordHash || password.length > 256) {
+        return { ok: false, reason: 'WRONG_PASSWORD', message: 'Mật khẩu không chính xác. Vui lòng kiểm tra lại.' };
+      }
       const [salt, expected] = passwordHash.split(':');
-      if (!/^[a-f0-9]{32}$/.test(salt || '') || !/^[a-f0-9]{128}$/.test(expected || '')) return false;
-      return crypto.timingSafeEqual(crypto.scryptSync(password, salt, 64), Buffer.from(expected, 'hex'));
+      if (!/^[a-f0-9]{32}$/.test(salt || '') || !/^[a-f0-9]{128}$/.test(expected || '')) {
+        return { ok: false, reason: 'WRONG_PASSWORD', message: 'Mật khẩu không chính xác. Vui lòng kiểm tra lại.' };
+      }
+      const check = crypto.timingSafeEqual(crypto.scryptSync(password, salt, 64), Buffer.from(expected, 'hex'));
+      return check ? { ok: true, reason: 'OK', message: 'Đăng nhập thành công.' } : { ok: false, reason: 'WRONG_PASSWORD', message: 'Mật khẩu không chính xác. Vui lòng kiểm tra lại.' };
     });
     this.reset();
   }
@@ -59,12 +72,19 @@ class ControlGateway {
     let attempts = this.loginAttempts.get(socket);
     if (!attempts || now - attempts.started >= 60000) attempts = { started: now, count: 0 };
     this.loginAttempts.set(socket, attempts);
-    if (++attempts.count > 5) return { socketid: socket, payload: { kind: 'auth', ok: false, reason: 'LOGIN_RATE_LIMIT' } };
+    if (++attempts.count > 5) return { socketid: socket, payload: { kind: 'auth', ok: false, reason: 'LOGIN_RATE_LIMIT', message: 'Bạn đã thử đăng nhập sai quá 5 lần. Vui lòng đợi 1 phút trước khi thử lại.' } };
     const p = msg.payload || {};
-    const ok = this.verifyIdentity(p.email, p.password) === true;
+    if (!p.email || !p.password) {
+      return { socketid: socket, payload: { kind: 'auth', ok: false, reason: 'MISSING_FIELDS', message: 'Vui lòng nhập đầy đủ email và mật khẩu.' } };
+    }
+    const verifyResult = this.verifyIdentity(p.email, p.password);
+    const ok = verifyResult === true || (typeof verifyResult === 'object' && verifyResult?.ok === true);
+    const reason = ok ? 'OK' : (typeof verifyResult === 'object' && verifyResult?.reason ? verifyResult.reason : 'INVALID_CREDENTIALS');
+    const message = typeof verifyResult === 'object' && verifyResult?.message ? verifyResult.message : (ok ? 'Đăng nhập thành công.' : 'Thông tin đăng nhập không chính xác.');
+
     this.sessions.delete(socket);
     if (ok) this.sessions.set(socket, { expires: now + this.sessionMs, simulation: false });
-    return { socketid: socket, payload: { kind: 'auth', ok, reason: ok ? 'OK' : 'INVALID_CREDENTIALS' } };
+    return { socketid: socket, payload: { kind: 'auth', ok, reason, message } };
   }
 
   heartbeat(msg, now) {

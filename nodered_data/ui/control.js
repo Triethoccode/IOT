@@ -7,36 +7,211 @@
   if (root && root.parentElement !== document.body) document.body.appendChild(root);
   const el = id => document.getElementById(id);
   const text = (id, value) => { if (el(id)) el(id).textContent = value; };
-  let toastTimer, lastConnectionAt = 0;
-  window.adShowToast = function(message) {
-    text('ad-toast-msg', message);
-    if (!el('ad-toast')) return;
-    el('ad-toast').style.transform = 'translateY(0)'; el('ad-toast').style.opacity = '1';
-    clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => { if (el('ad-toast')) el('ad-toast').style.opacity = '0'; }, 4000);
+  let toastTimer, lastConnectionAt = 0, otpCountdownTimer = null;
+
+  const AUTH_MESSAGES = {
+    'OK': 'Đăng nhập thành công!',
+    'LOGGED_OUT': 'Đã đăng xuất thành công.',
+    'EMAIL_NOT_FOUND': 'Tài khoản (email) không tồn tại trên hệ thống. Vui lòng kiểm tra lại.',
+    'WRONG_PASSWORD': 'Mật khẩu không chính xác. Vui lòng kiểm tra lại.',
+    'INVALID_CREDENTIALS': 'Tài khoản hoặc mật khẩu không chính xác. Vui lòng kiểm tra lại.',
+    'LOGIN_RATE_LIMIT': 'Bạn đã thử đăng nhập sai quá 5 lần. Vui lòng đợi 1 phút trước khi thử lại.',
+    'MISSING_FIELDS': 'Vui lòng nhập đầy đủ email và mật khẩu.',
+    'MISSING_SESSION': 'Phiên làm việc không hợp lệ. Vui lòng tải lại trang.',
+    'UNAUTHENTICATED': 'Bạn chưa đăng nhập hoặc phiên làm việc đã hết hạn.',
+    'OTP_SENT': 'Mã OTP gồm 6 chữ số đã được gửi tới email của bạn. Vui lòng kiểm tra hộp thư.',
+    'OTP_RATE_LIMIT': 'Mã OTP vừa được gửi. Vui lòng chờ 60 giây trước khi yêu cầu lại.',
+    'OTP_EXPIRED': 'Mã xác thực OTP đã hết hạn hoặc không tồn tại. Vui lòng yêu cầu mã mới.',
+    'INVALID_OTP': 'Mã xác thực OTP không chính xác. Vui lòng kiểm tra lại.',
+    'OTP_MAX_ATTEMPTS': 'Bạn đã nhập sai mã OTP quá nhiều lần. Vui lòng yêu cầu mã mới.',
+    'WEAK_PASSWORD': 'Mật khẩu mới phải có độ dài tối thiểu 12 ký tự.',
+    'PASSWORD_MISMATCH': 'Xác nhận mật khẩu mới không khớp. Vui lòng nhập lại.',
+    'PASSWORD_RESET_SUCCESS': 'Đặt lại mật khẩu thành công! Bạn có thể đăng nhập bằng mật khẩu mới.'
   };
+
+  function getFriendlyAuthMessage(reason, fallbackMessage) {
+    if (reason && AUTH_MESSAGES[reason]) return AUTH_MESSAGES[reason];
+    if (fallbackMessage && typeof fallbackMessage === 'string' && !fallbackMessage.includes('_')) return fallbackMessage;
+    return 'Thông tin không chính xác hoặc máy chủ không phản hồi. Vui lòng thử lại.';
+  }
+
+  window.adShowToast = function(message, type = 'info') {
+    text('ad-toast-msg', message);
+    const toast = el('ad-toast');
+    if (!toast) return;
+    if (typeof toast.querySelector === 'function') {
+      const icon = toast.querySelector('.material-symbols-outlined');
+      if (icon) {
+        if (type === 'success') {
+          icon.textContent = 'check_circle';
+          if (icon.style && icon.style.setProperty) icon.style.setProperty('color', '#10b981', 'important');
+        } else if (type === 'error') {
+          icon.textContent = 'error';
+          if (icon.style && icon.style.setProperty) icon.style.setProperty('color', '#f43f5e', 'important');
+        } else {
+          icon.textContent = 'info';
+          if (icon.style && icon.style.setProperty) icon.style.setProperty('color', '#38bdf8', 'important');
+        }
+      }
+    }
+    toast.style.transform = 'translateY(0)';
+    toast.style.opacity = '1';
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => { if (el('ad-toast')) el('ad-toast').style.opacity = '0'; }, 4500);
+  };
+
   function theme() {
     const dark = localStorage.getItem('aerodry_theme') === 'dark';
     root.classList.toggle('dark-mode', dark);
     root.querySelectorAll('.ad-theme-icon').forEach(e => { e.textContent = dark ? 'dark_mode' : 'light_mode'; });
     root.querySelectorAll('.ad-theme-label').forEach(e => { e.textContent = dark ? 'Tối' : 'Sáng'; });
   }
+
   window.adToggleTheme = () => { localStorage.setItem('aerodry_theme', root.classList.contains('dark-mode') ? 'light' : 'dark'); theme(); };
-  window.adTogglePw = () => { const p = el('ad-login-password'); p.type = p.type === 'password' ? 'text' : 'password'; };
+  window.adTogglePw = (inputId = 'ad-login-password') => {
+    const p = el(inputId);
+    if (p) p.type = p.type === 'password' ? 'text' : 'password';
+  };
+
   function send(topic, payload) { scope.send({ topic, payload }); }
+
   window.adHandleLogin = function(event) {
     if (event) event.preventDefault();
-    send('login_action', { action: 'LOGIN', email: el('ad-login-email').value, password: el('ad-login-password').value });
+    const email = (el('ad-login-email')?.value || '').trim();
+    const password = el('ad-login-password')?.value || '';
+    if (!email || !password) {
+      window.adShowToast('Vui lòng nhập đầy đủ email và mật khẩu.', 'error');
+      return;
+    }
+    send('login_action', { action: 'LOGIN', email, password });
     el('ad-login-password').value = '';
   };
-  window.adLogout = () => { state.authenticated = false; render(); send('login_action', { action: 'LOGOUT' }); };
+
+  window.adLogout = () => {
+    state.authenticated = false;
+    render();
+    send('login_action', { action: 'LOGOUT' });
+  };
+
+  /* Quên mật khẩu & Đặt lại mật khẩu */
+  window.adShowForgotPassword = function(show) {
+    const loginCard = el('ad-login-card');
+    const forgotCard = el('ad-forgot-card');
+    if (loginCard) loginCard.style.display = show ? 'none' : 'block';
+    if (forgotCard) forgotCard.style.display = show ? 'block' : 'none';
+    if (show) {
+      if (el('ad-forgot-step1')) el('ad-forgot-step1').style.display = 'block';
+      if (el('ad-forgot-step2')) el('ad-forgot-step2').style.display = 'none';
+      const curEmail = (el('ad-login-email')?.value || '').trim();
+      if (curEmail && el('ad-forgot-email')) el('ad-forgot-email').value = curEmail;
+    }
+  };
+
+  function startOtpCountdown(seconds = 60) {
+    const resendBtn = el('ad-btn-resend-otp');
+    if (!resendBtn) return;
+    clearInterval(otpCountdownTimer);
+    let remaining = seconds;
+    resendBtn.disabled = true;
+    resendBtn.textContent = `Gửi lại mã (${remaining}s)`;
+    otpCountdownTimer = setInterval(() => {
+      remaining--;
+      if (remaining <= 0) {
+        clearInterval(otpCountdownTimer);
+        resendBtn.disabled = false;
+        resendBtn.textContent = 'Gửi lại mã OTP';
+      } else {
+        resendBtn.textContent = `Gửi lại mã (${remaining}s)`;
+      }
+    }, 1000);
+  }
+
+  window.adRequestOtp = async function(event) {
+    if (event) event.preventDefault();
+    const email = (el('ad-forgot-email')?.value || '').trim();
+    if (!email || !email.includes('@')) {
+      window.adShowToast('Vui lòng nhập địa chỉ email hợp lệ.', 'error');
+      return;
+    }
+    const btn = el('ad-btn-send-otp');
+    const origText = btn ? btn.innerHTML : '';
+    if (btn) { btn.disabled = true; btn.textContent = 'Đang gửi mã OTP qua Email...'; }
+    try {
+      const res = await fetch('/api/auth/request-otp', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email })
+      });
+      const data = await res.json();
+      if (data.ok) {
+        window.adShowToast(data.message || 'Mã OTP đã được gửi về email của bạn!', 'success');
+        if (el('ad-forgot-step1')) el('ad-forgot-step1').style.display = 'none';
+        if (el('ad-forgot-step2')) el('ad-forgot-step2').style.display = 'block';
+        text('ad-forgot-target-email', email);
+        startOtpCountdown(60);
+      } else {
+        window.adShowToast(getFriendlyAuthMessage(data.reason, data.message), 'error');
+      }
+    } catch (err) {
+      window.adShowToast('Không thể kết nối đến máy chủ. Vui lòng thử lại sau.', 'error');
+    } finally {
+      if (btn) { btn.disabled = false; btn.innerHTML = origText; }
+    }
+  };
+
+  window.adSubmitResetPassword = async function(event) {
+    if (event) event.preventDefault();
+    const email = (el('ad-forgot-email')?.value || '').trim();
+    const otp = (el('ad-forgot-otp')?.value || '').trim();
+    const newPassword = el('ad-forgot-new-password')?.value || '';
+    const confirmPassword = el('ad-forgot-confirm-password')?.value || '';
+
+    if (!otp || otp.length !== 6) {
+      window.adShowToast('Vui lòng nhập đầy đủ mã OTP gồm 6 chữ số.', 'error');
+      return;
+    }
+    if (newPassword.length < 12) {
+      window.adShowToast('Mật khẩu mới phải có độ dài tối thiểu 12 ký tự.', 'error');
+      return;
+    }
+    if (newPassword !== confirmPassword) {
+      window.adShowToast('Xác nhận mật khẩu mới không khớp. Vui lòng kiểm tra lại.', 'error');
+      return;
+    }
+
+    const btn = el('ad-btn-submit-reset');
+    const origText = btn ? btn.innerHTML : '';
+    if (btn) { btn.disabled = true; btn.textContent = 'Đang đặt lại mật khẩu...'; }
+    try {
+      const res = await fetch('/api/auth/reset-password', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email, otp, newPassword })
+      });
+      const data = await res.json();
+      if (data.ok) {
+        window.adShowToast(data.message || 'Đặt lại mật khẩu thành công!', 'success');
+        if (el('ad-login-email')) el('ad-login-email').value = email;
+        if (el('ad-login-password')) el('ad-login-password').value = '';
+        window.adShowForgotPassword(false);
+      } else {
+        window.adShowToast(getFriendlyAuthMessage(data.reason, data.message), 'error');
+      }
+    } catch (err) {
+      window.adShowToast('Không thể kết nối đến máy chủ. Vui lòng thử lại sau.', 'error');
+    } finally {
+      if (btn) { btn.disabled = false; btn.innerHTML = origText; }
+    }
+  };
+
   function command(action, params = {}, confirmed = false) {
     if (!state.authenticated || !state.online || state.pending || state.simulation) {
-      window.adShowToast(state.simulation ? 'Mô phỏng: điều khiển thiết bị thật đã khóa' : 'Thiết bị chưa sẵn sàng hoặc đang chờ phản hồi'); return;
+      window.adShowToast(state.simulation ? 'Mô phỏng: điều khiển thiết bị thật đã khóa' : 'Thiết bị chưa sẵn sàng hoặc đang chờ phản hồi', 'error'); return;
     }
     state.pending = true; text('ad-command-status', 'Đang gửi — chờ thiết bị tiếp nhận'); render();
     send('device_command', { action, params, confirmed });
   }
+
   window.adControlRack = action => {
     if (action === 'RESET_TIMER') { if (window.confirm('Bắt đầu mẻ đồ mới? Lịch sử mẻ cũ được giữ.')) command('RESET_COUNTER', {}, true); }
     else command('SET_ROD', { target: action === 'EXTEND' ? 'EXTENDED' : 'RETRACTED' });
@@ -66,11 +241,13 @@
       mode: state.control_mode
     });
   };
-  // History/export belongs to W19 UI; never export the old hard-coded sample CSV.
-  window.adExportCSV = () => window.adShowToast('Xuất lịch sử cần nối dữ liệu W19 từ backend');
+
+  window.adExportCSV = () => window.adShowToast('Xuất lịch sử cần nối dữ liệu W19 từ backend', 'info');
+
   function formatHms(seconds) {
     return [Math.floor(seconds/3600), Math.floor(seconds/60)%60, Math.floor(seconds)%60].map(n => String(n).padStart(2,'0')).join(':');
   }
+
   function render() {
     el('view-login').style.display = state.authenticated ? 'none' : 'flex';
     el('view-dashboard').style.display = state.authenticated ? 'block' : 'none';
@@ -102,12 +279,18 @@
     if (el('ad-sim-panel')) { el('ad-sim-panel').style.opacity = state.simulation ? '1' : '0.4'; el('ad-sim-panel').style.pointerEvents = state.simulation ? 'auto' : 'none'; }
     text('ad-advice-text', state.simulation ? 'Mô phỏng giao diện, không tác động thiết bị thật' : !state.online ? 'Thiết bị Offline. Trạng thái cuối có thể đã cũ.' : 'Vị trí hiển thị là yêu cầu điều khiển; servo không có cảm biến phản hồi.');
   }
+
   scope.$watch('msg', function(msg) {
     if (!msg?.payload || typeof msg.payload !== 'object') return;
     const p = msg.payload;
     if (p.kind === 'auth') {
       state.authenticated = p.ok === true;
-      if (!p.ok) { state.simulation = false; window.adShowToast(p.reason === 'LOGGED_OUT' ? 'Đã đăng xuất' : 'Không đăng nhập được: '+p.reason); }
+      if (p.ok) {
+        window.adShowToast(p.message || 'Đăng nhập thành công!', 'success');
+      } else {
+        state.simulation = false;
+        window.adShowToast(getFriendlyAuthMessage(p.reason, p.message), 'error');
+      }
     } else if (p.kind === 'simulation') {
       state.simulation = p.enabled;
       state.temperature = state.humidity = state.rain_percent = state.rack_state = null;
@@ -118,7 +301,10 @@
       if (!p.online) state.pending = false;
     } else if (p.kind === 'command_result') {
       state.pending = p.status === 'PENDING';
-      if (p.reason === 'UNAUTHENTICATED') state.authenticated = false;
+      if (p.reason === 'UNAUTHENTICATED') {
+        state.authenticated = false;
+        window.adShowToast('Phiên làm việc đã hết hạn. Vui lòng đăng nhập lại.', 'error');
+      }
       text('ad-command-status', p.status === 'PENDING' ? 'Đang gửi — chờ phản hồi' : p.status === 'ACCEPTED' ? 'Thiết bị đã tiếp nhận lệnh' : p.status+': '+p.reason);
       if (p.status === 'ACCEPTED' && p.resulting_state) {
         const a = p.resulting_state;
@@ -131,11 +317,16 @@
     }
     render();
   });
-  // No invented timer increments while disconnected: display ESP32's reported total.
-  const init = setTimeout(() => { theme(); render(); },30);
-  // Covers losing the browser-to-Node-RED connection itself, not only ESP32 MQTT.
+
+  const init = setTimeout(() => { theme(); render(); }, 30);
   const watchdog = setInterval(() => {
     if (state.online && Date.now() - lastConnectionAt > 5000) { state.online = false; state.pending = false; render(); }
-  },1000);
-  scope.$on('$destroy', () => { clearInterval(watchdog); clearTimeout(init); clearTimeout(toastTimer); root?.remove(); });
+  }, 1000);
+  scope.$on('$destroy', () => {
+    clearInterval(watchdog);
+    clearTimeout(init);
+    clearTimeout(toastTimer);
+    clearInterval(otpCountdownTimer);
+    root?.remove();
+  });
 })(scope);

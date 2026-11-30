@@ -1,6 +1,6 @@
 $ErrorActionPreference = 'Stop'
 $repoPath = Split-Path -Parent $PSScriptRoot
-$email = Read-Host 'Local demo account email'
+$email = (Read-Host 'Local demo account email').Trim()
 if ([string]::IsNullOrWhiteSpace($email)) { throw 'Email is required' }
 $securePassword = Read-Host 'Password (at least 12 characters)' -AsSecureString
 $passwordPointer = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($securePassword)
