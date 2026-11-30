@@ -231,8 +231,37 @@
   };
 
   function command(action, params = {}, confirmed = false) {
-    if (!state.authenticated || !state.online || state.pending || state.simulation) {
-      window.adShowToast(state.simulation ? 'Mô phỏng: điều khiển thiết bị thật đã khóa' : 'Thiết bị chưa sẵn sàng hoặc đang chờ phản hồi', 'error'); return;
+    if (state.simulation) {
+      if (action === 'SET_ROD') {
+        state.rack_state = params.target === 'EXTENDED' ? 1 : 0;
+        window.adShowToast(state.rack_state === 1 ? 'Đã mở sào đón nắng (90°)' : 'Đã thu sào vào mái hiên (0°)', 'success');
+      } else if (action === 'SET_FAN') {
+        state.fan_active = params.state === 'ON';
+        window.adShowToast(state.fan_active ? 'Đã bật quạt sấy đối lưu' : 'Đã tắt quạt sấy', 'info');
+      } else if (action === 'SET_LIGHT') {
+        if (params.mode === 'AUTO') {
+          state.light_mode = 'AUTO';
+          window.adShowToast('Đèn: Đã chuyển sang chế độ Tự động', 'info');
+        } else {
+          state.light_active = params.state === 'ON';
+          state.light_mode = 'MANUAL';
+          window.adShowToast(state.light_active ? 'Đã bật đèn mái hiên' : 'Đã tắt đèn mái hiên', 'info');
+        }
+      } else if (action === 'SET_MODE') {
+        state.control_mode = params.mode;
+        window.adShowToast('Chế độ: Đã chuyển sang ' + (state.control_mode === 'AUTO' ? 'Tự động' : 'Thủ công'), 'info');
+      } else if (action === 'RESET_COUNTER') {
+        state.drying_seconds = 0;
+        window.adShowToast('Đã bắt đầu mẻ phơi mới (Bộ đếm về 00:00:00)', 'success');
+      } else if (action === 'SET_DEMO_CONFIG') {
+        state.demo_fast_dry = params.demo_fast_dry;
+        window.adShowToast(state.demo_fast_dry ? 'Demo: Chờ khô 10 giây' : 'Chuẩn: Chờ khô 180 giây', 'info');
+      }
+      render();
+      return;
+    }
+    if (!state.authenticated || !state.online || state.pending) {
+      window.adShowToast('Thiết bị chưa sẵn sàng hoặc đang chờ phản hồi', 'error'); return;
     }
     state.pending = true; text('ad-command-status', 'Đang gửi — chờ thiết bị tiếp nhận'); render();
     send('device_command', { action, params, confirmed });
@@ -249,23 +278,64 @@
   window.adToggleFastDry = () => command('SET_DEMO_CONFIG', { demo_fast_dry: !state.demo_fast_dry });
   window.adToggleSimMode = () => send('simulation_mode', !state.simulation);
   window.adSimulateWeather = type => {
-    if (!state.simulation) return;
+    if (!state.simulation) {
+      state.simulation = true;
+      send('simulation_mode', true);
+    }
     const values = {
       SUNNY: [33.5, 58, 0, 'NANG_RAO'],
       HUMIDITY: [28.0, 88, 0, 'DO_AM_CAO'],
-      SHOWER: [28.0, 88, 0, 'DO_AM_CAO'],
+      SHOWER: [28.0, 88, 35, 'DO_AM_CAO'],
       HEAVY_RAIN: [26.0, 90, 82, 'MUA_RAO_LON']
     }[type];
     if (!values) return;
+
+    state.temperature = values[0];
+    state.humidity = values[1];
+    state.rain_percent = values[2];
+    state.weather_type = values[3];
+
+    if (type === 'HEAVY_RAIN' || type === 'SHOWER') {
+      state.rack_state = 0;
+      state.fan_active = true;
+      if (el('ad-rain-banner')) el('ad-rain-banner').style.display = 'block';
+      text('ad-rain-banner-text', '⛈️ [DEMO] Phát hiện trời mưa (' + values[2] + '%)! Đã tự động thu sào vào mái hiên và bật quạt sấy.');
+      window.adShowToast('⛈️ Phát hiện trời mưa! Đã tự thu sào và đang gửi Email cảnh báo...', 'error');
+
+      try {
+        fetch('/api/alert/demo', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            device_id: state.deviceId || 'esp32_01',
+            message_vi: 'Phát hiện trời mưa lớn (Demo Web)! Đã tự động thu sào vào mái hiên và bật quạt sấy đối lưu.',
+            rain_pct: values[2],
+            temp: values[0],
+            hum: values[1]
+          })
+        }).then(r => r.json()).then(res => {
+          if (res.ok) window.adShowToast('✉️ Đã gửi Email cảnh báo mưa về Gmail của bạn!', 'success');
+        }).catch(() => {});
+      } catch (_) {}
+    } else if (type === 'SUNNY') {
+      if (el('ad-rain-banner')) el('ad-rain-banner').style.display = 'none';
+      if (state.control_mode === 'AUTO') {
+        state.rack_state = 1;
+        state.fan_active = false;
+      }
+      window.adShowToast('☀️ Trời nắng ráo! Sào mở ra 90° đón nắng.', 'success');
+    }
+
     send('aerodry/g21/sim/esp32_01/telemetry', {
       temp: values[0],
       hum: values[1],
       rain_pct: values[2],
       weather_type: values[3],
       rack_state: state.rack_state ?? 1,
-      drying_sec: state.drying_seconds || 4200,
+      drying_sec: state.drying_seconds || 0,
       mode: state.control_mode
     });
+    render();
   };
 
   window.adExportCSV = () => window.adShowToast('Xuất lịch sử cần nối dữ liệu W19 từ backend', 'info');
@@ -623,12 +693,12 @@
     text('ad-fast-dry-label', state.demo_fast_dry ? 'Demo: chờ khô 10 giây' : 'Chuẩn: chờ khô 180 giây');
     for (const [id, on] of [['ad-sw-auto',state.control_mode==='AUTO'],['ad-sw-sim',state.simulation],['ad-sw-fan',state.fan_active],['ad-sw-light',state.light_active]]) el(id)?.classList.toggle('on',on);
     el('ad-fan-icon')?.classList.toggle('spin',state.fan_active);
-    const locked = !state.authenticated || !state.online || state.pending || state.simulation;
+    const locked = !state.authenticated || (!state.online && !state.simulation) || state.pending;
     root.querySelectorAll('[data-device-control]').forEach(e => {
       e.disabled = locked; e.setAttribute('aria-disabled',String(locked)); e.style.pointerEvents = locked ? 'none' : ''; e.style.opacity = locked ? '0.45' : '';
     });
-    if (el('ad-sim-panel')) { el('ad-sim-panel').style.opacity = state.simulation ? '1' : '0.4'; el('ad-sim-panel').style.pointerEvents = state.simulation ? 'auto' : 'none'; }
-    text('ad-advice-text', state.simulation ? 'Mô phỏng giao diện, không tác động thiết bị thật' : !state.online ? 'Thiết bị Offline. Trạng thái cuối có thể đã cũ.' : 'Vị trí hiển thị là yêu cầu điều khiển; servo không có cảm biến phản hồi.');
+    if (el('ad-sim-panel')) { el('ad-sim-panel').style.opacity = '1'; el('ad-sim-panel').style.pointerEvents = 'auto'; }
+    text('ad-advice-text', state.simulation ? 'Chế độ Demo Web: tương tác trực quan thời gian thực' : !state.online ? 'Thiết bị Offline. Trạng thái cuối có thể đã cũ.' : 'Vị trí hiển thị là yêu cầu điều khiển; servo không có cảm biến phản hồi.');
   }
 
   scope.$watch('msg', function(msg) {
@@ -712,6 +782,10 @@
     render();
   }, 30);
   const watchdog = setInterval(() => {
+    if (state.simulation && state.rack_state === 1) {
+      state.drying_seconds = (state.drying_seconds || 0) + 1;
+      text('ad-timer-clock', formatHms(state.drying_seconds));
+    }
     if (state.online && Date.now() - lastConnectionAt > 5000) { state.online = false; state.pending = false; render(); }
   }, 1000);
   scope.$on('$destroy', () => {
