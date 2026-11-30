@@ -277,6 +277,80 @@
   window.adToggleAutoMode = () => command('SET_MODE', { mode: state.control_mode === 'AUTO' ? 'MANUAL' : 'AUTO' });
   window.adToggleFastDry = () => command('SET_DEMO_CONFIG', { demo_fast_dry: !state.demo_fast_dry });
   window.adToggleSimMode = () => send('simulation_mode', !state.simulation);
+  
+  let fanTimerSeconds = 0;
+  let selectedFanSeconds = 60;
+
+  window.adSelectFanDuration = (sec, btn) => {
+    selectedFanSeconds = sec;
+    if (el('ad-fan-custom-min')) el('ad-fan-custom-min').value = '';
+    const btns = [el('ad-fan-btn-60'), el('ad-fan-btn-900'), el('ad-fan-btn-1800')];
+    btns.forEach(b => {
+      if (b && b.style) {
+        b.style.borderColor = 'var(--border)';
+        b.style.backgroundColor = 'var(--bg-well)';
+        b.style.color = 'var(--text-primary)';
+        b.style.fontWeight = '600';
+      }
+    });
+    if (btn && btn.style) {
+      btn.style.borderColor = 'var(--accent)';
+      btn.style.backgroundColor = 'var(--accent-soft)';
+      btn.style.color = 'var(--accent)';
+      btn.style.fontWeight = '700';
+    }
+  };
+
+  window.adOnCustomMinInput = (val) => {
+    const min = Number(val);
+    if (min > 0) {
+      selectedFanSeconds = min * 60;
+      const btns = [el('ad-fan-btn-60'), el('ad-fan-btn-900'), el('ad-fan-btn-1800')];
+      btns.forEach(b => {
+        if (b && b.style) {
+          b.style.borderColor = 'var(--border)';
+          b.style.backgroundColor = 'var(--bg-well)';
+          b.style.color = 'var(--text-primary)';
+          b.style.fontWeight = '600';
+        }
+      });
+    }
+  };
+
+  window.adCloseHumidityDialog = () => {
+    if (el('ad-humidity-dialog')) el('ad-humidity-dialog').style.display = 'none';
+  };
+
+  window.adConfirmFanTimer = () => {
+    const customMin = Number(el('ad-fan-custom-min')?.value || 0);
+    const totalSec = customMin > 0 ? customMin * 60 : (selectedFanSeconds || 60);
+
+    fanTimerSeconds = totalSec;
+    if (state.simulation) {
+      state.fan_active = true;
+    }
+    command('SET_FAN', { state: 'ON' });
+
+    if (el('ad-fan-timer-banner')) el('ad-fan-timer-banner').style.display = 'block';
+    if (el('ad-fan-countdown')) text('ad-fan-countdown', formatHms(fanTimerSeconds));
+    window.adCloseHumidityDialog();
+
+    const minDisplay = Math.round(totalSec / 60);
+    window.adShowToast('🌪️ Đã bật quạt đối lưu! Đang hẹn giờ chạy trong ' + (totalSec < 60 ? totalSec + ' giây' : minDisplay + ' phút.'), 'success');
+    render();
+  };
+
+  window.adCancelFanTimer = () => {
+    fanTimerSeconds = 0;
+    if (el('ad-fan-timer-banner')) el('ad-fan-timer-banner').style.display = 'none';
+    if (state.simulation) {
+      state.fan_active = false;
+    }
+    command('SET_FAN', { state: 'OFF' });
+    window.adShowToast('Đã dừng hẹn giờ và tắt quạt.', 'info');
+    render();
+  };
+
   window.adSimulateWeather = type => {
     if (!state.simulation) {
       state.simulation = true;
@@ -317,6 +391,28 @@
           if (res.ok) window.adShowToast('✉️ Đã gửi Email cảnh báo mưa về Gmail của bạn!', 'success');
         }).catch(() => {});
       } catch (_) {}
+    } else if (type === 'HUMIDITY') {
+      if (el('ad-rain-banner')) el('ad-rain-banner').style.display = 'none';
+      window.adShowToast('🌫️ Độ ẩm cao kéo dài (88%)! Đang gửi Email cảnh báo...', 'info');
+
+      try {
+        fetch('/api/alert/demo', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            device_id: state.deviceId || 'esp32_01',
+            event_code: 'HIGH_HUMIDITY_PROLONGED',
+            message_vi: 'Độ ẩm môi trường cao kéo dài (88%)! Khuyến nghị kiểm tra đồ phơi và cân nhắc bật quạt sấy.',
+            rain_pct: 0,
+            temp: values[0],
+            hum: values[1]
+          })
+        }).then(r => r.json()).then(res => {
+          if (res.ok) window.adShowToast('✉️ Đã gửi Email cảnh báo độ ẩm cao về Gmail của bạn!', 'success');
+        }).catch(() => {});
+      } catch (_) {}
+
+      if (el('ad-humidity-dialog')) el('ad-humidity-dialog').style.display = 'flex';
     } else if (type === 'SUNNY') {
       if (el('ad-rain-banner')) el('ad-rain-banner').style.display = 'none';
       if (state.control_mode === 'AUTO') {
@@ -782,6 +878,19 @@
     render();
   }, 30);
   const watchdog = setInterval(() => {
+    if (fanTimerSeconds > 0) {
+      fanTimerSeconds--;
+      if (el('ad-fan-countdown')) text('ad-fan-countdown', formatHms(fanTimerSeconds));
+      if (fanTimerSeconds <= 0) {
+        if (state.simulation) {
+          state.fan_active = false;
+        }
+        command('SET_FAN', { state: 'OFF' });
+        if (el('ad-fan-timer-banner')) el('ad-fan-timer-banner').style.display = 'none';
+        window.adShowToast('✅ Hết thời gian hẹn giờ sấy! Đã tự động tắt quạt để tiết kiệm điện.', 'success');
+        render();
+      }
+    }
     if (state.simulation && state.rack_state === 1) {
       state.drying_seconds = (state.drying_seconds || 0) + 1;
       text('ad-timer-clock', formatHms(state.drying_seconds));
