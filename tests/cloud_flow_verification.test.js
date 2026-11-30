@@ -75,7 +75,12 @@ describe('W18, W19, W21 - Cloud Flow Node-RED & Backend Verification', () => {
   });
 
   it('fn_emergency_alert saves alert event to Firestore events collection', async () => {
-    const backend = createAeroDryBackend();
+    const backend = createAeroDryBackend({}, {
+      transports: {
+        pushSender: async () => ({ ok: true }),
+        emailSender: async () => ({ ok: true })
+      }
+    });
     const alertFn = flows.find(n => n.id === 'fn_emergency_alert');
 
     const flowContext = new Map();

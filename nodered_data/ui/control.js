@@ -580,6 +580,7 @@
     if (el('view-admin')) {
       el('view-admin').style.display = (state.authenticated && isAdmin) ? 'block' : 'none';
     }
+    if (el('ad-header')) el('ad-header').style.display = state.authenticated ? 'block' : 'none';
 
     let displayEmail = state.email;
     if (!displayEmail) {
