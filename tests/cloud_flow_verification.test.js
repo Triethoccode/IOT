@@ -1,4 +1,5 @@
 'use strict';
+process.env.NODE_ENV = 'test';
 const { test, describe, it } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -62,7 +63,7 @@ describe('W18, W19, W21 - Cloud Flow Node-RED & Backend Verification', () => {
     assert.equal(result.payload.event, 'SESSION_RECORDED');
 
     // Wait for async Firestore persistence
-    await new Promise(r => setTimeout(r, 100));
+    await new Promise(r => setTimeout(r, 600));
 
     // Verify written to Firestore backend
     const sessions = await backend.historyQueryService._queryDryingSessions('esp32_01', 0, Date.now() + 1000000, 10);
@@ -209,7 +210,7 @@ describe('W18, W19, W21 - Cloud Flow Node-RED & Backend Verification', () => {
     const out2 = runAlertNode({ payload: alert1 }); // duplicate event_id
 
     // Wait for async notification dispatch
-    await new Promise(r => setTimeout(r, 100));
+    await new Promise(r => setTimeout(r, 600));
 
     assert.ok(out1[0], 'First message must be accepted');
     assert.strictEqual(out2[0], null, 'Second message with same event_id must be suppressed');

@@ -1,3 +1,4 @@
+process.env.NODE_ENV = 'test';
 /**
  * W06 – BỘ KIỂM THỬ THUẬT TOÁN THỜI TIẾT, BỘ ĐẾM PHIÊN PHƠI & TÍCH HỢP BACKEND (W01–W06, W18, W19, W21)
  * Phụ trách: Tạ Bỉnh Phong (24127100)

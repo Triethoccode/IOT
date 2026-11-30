@@ -187,6 +187,16 @@ async function main() {
       assigned_devices: [deviceId]
     });
     console.log(`☁️  [Firestore] Đã đồng bộ tài khoản ${email} lên collection users (Cloud).`);
+
+    await firestore._saveDoc('devices', deviceId, {
+      device_id: deviceId,
+      owner_email: email,
+      owner_name: fullName,
+      status: 'ONLINE',
+      model: 'SmartBreeze Pro V1',
+      updated_at_ms: Date.now()
+    }, true);
+    console.log(`☁️  [Firestore] Đã đồng bộ thiết bị ${deviceId} lên collection devices (Cloud).`);
   } catch (err) {
     console.log(`ℹ️  [Firestore] Chạy chế độ cục bộ (không kết nối Firebase Admin): ${err.message}`);
   }

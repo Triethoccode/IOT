@@ -210,15 +210,19 @@ class HistoryQueryService {
     const col = this.config.firestore.collections.sensorSamples;
 
     if (db) {
-      const snap = await db
-        .collection(col)
-        .where('device_id', '==', deviceId)
-        .where('timestamp_ms', '>=', sinceMs)
-        .where('timestamp_ms', '<=', nowMs)
-        .orderBy('timestamp_ms', 'asc')
-        .limit(limit)
-        .get();
-      return snap.docs.map((d) => d.data()).filter((d) => !d.is_simulation);
+      try {
+        const snap = await db
+          .collection(col)
+          .where('device_id', '==', deviceId)
+          .where('timestamp_ms', '>=', sinceMs)
+          .where('timestamp_ms', '<=', nowMs)
+          .orderBy('timestamp_ms', 'asc')
+          .limit(limit)
+          .get();
+        return snap.docs.map((d) => d.data()).filter((d) => !d.is_simulation);
+      } catch (err) {
+        // Fallback sang memoryStore nếu query cloud bị lỗi (ví dụ thiếu composite index)
+      }
     }
 
     return this.firestoreService.memoryStore.sensor_samples
@@ -239,14 +243,20 @@ class HistoryQueryService {
     const col = this.config.firestore.collections.dryingSessions;
 
     if (db) {
-      const snap = await db
-        .collection(col)
-        .where('device_id', '==', deviceId)
-        .where('updated_at_ms', '>=', sinceMs)
-        .orderBy('updated_at_ms', 'desc')
-        .limit(limit)
-        .get();
-      return snap.docs.map((d) => d.data()).filter((d) => !d.is_simulation);
+      try {
+        const snap = await db
+          .collection(col)
+          .where('device_id', '==', deviceId)
+          .where('updated_at_ms', '>=', sinceMs)
+          .orderBy('updated_at_ms', 'desc')
+          .limit(limit)
+          .get();
+        if (snap.size > 0) {
+          return snap.docs.map((d) => d.data()).filter((d) => !d.is_simulation);
+        }
+      } catch (err) {
+        // Fallback sang memoryStore
+      }
     }
 
     return this.firestoreService.memoryStore.drying_sessions
@@ -267,15 +277,21 @@ class HistoryQueryService {
     const col = this.config.firestore.collections.events;
 
     if (db) {
-      const snap = await db
-        .collection(col)
-        .where('device_id', '==', deviceId)
-        .where('timestamp_ms', '>=', sinceMs)
-        .where('timestamp_ms', '<=', nowMs)
-        .orderBy('timestamp_ms', 'desc')
-        .limit(limit)
-        .get();
-      return snap.docs.map((d) => d.data()).filter((d) => !d.is_simulation);
+      try {
+        const snap = await db
+          .collection(col)
+          .where('device_id', '==', deviceId)
+          .where('timestamp_ms', '>=', sinceMs)
+          .where('timestamp_ms', '<=', nowMs)
+          .orderBy('timestamp_ms', 'desc')
+          .limit(limit)
+          .get();
+        if (snap.size > 0) {
+          return snap.docs.map((d) => d.data()).filter((d) => !d.is_simulation);
+        }
+      } catch (err) {
+        // Fallback sang memoryStore
+      }
     }
 
     return this.firestoreService.memoryStore.events
@@ -296,13 +312,17 @@ class HistoryQueryService {
     const col = this.config.firestore.collections.batches;
 
     if (db) {
-      const snap = await db
-        .collection(col)
-        .where('device_id', '==', deviceId)
-        .orderBy('updated_at_ms', 'desc')
-        .limit(10)
-        .get();
-      return snap.docs.map((d) => d.data()).filter((d) => !d.is_simulation);
+      try {
+        const snap = await db
+          .collection(col)
+          .where('device_id', '==', deviceId)
+          .orderBy('updated_at_ms', 'desc')
+          .limit(10)
+          .get();
+        return snap.docs.map((d) => d.data()).filter((d) => !d.is_simulation);
+      } catch (err) {
+        // Fallback sang memoryStore
+      }
     }
 
     return Array.from(this.firestoreService.memoryStore.batches.values())

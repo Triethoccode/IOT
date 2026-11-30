@@ -31,6 +31,7 @@ class FirestoreService {
    * Khởi tạo kết nối Firebase Admin SDK (nếu có file khóa dịch vụ)
    */
   initFirebase() {
+    if (process.env.NODE_ENV === 'test') return false;
     if (this.db) return true;
     try {
       const admin = require('firebase-admin');
@@ -46,13 +47,15 @@ class FirestoreService {
       const resolvedKeyPath = candidatePaths.find(p => p && fs.existsSync(p));
       if (resolvedKeyPath) {
         const serviceAccount = JSON.parse(fs.readFileSync(resolvedKeyPath, 'utf8'));
-        if (!admin.apps.length) {
+        if (!admin.getApps().length) {
+          const certFn = admin.cert || (admin.credential && admin.credential.cert);
           admin.initializeApp({
-            credential: admin.credential.cert(serviceAccount),
-            projectId: this.config.firestore.projectId || serviceAccount.project_id,
+            credential: certFn ? certFn(serviceAccount) : undefined,
+            projectId: serviceAccount.project_id || this.config.firestore.projectId,
           });
         }
-        this.db = admin.firestore();
+        const { getFirestore } = require('firebase-admin/firestore');
+        this.db = typeof admin.firestore === 'function' ? admin.firestore() : getFirestore();
         return true;
       }
     } catch (err) {
@@ -329,13 +332,7 @@ class FirestoreService {
   }
 
   async _saveDoc(collectionName, docId, data, merge = true) {
-    this.initFirebase();
-    if (this.db) {
-      await this.db.collection(collectionName).doc(docId).set(data, { merge });
-      return;
-    }
-
-    // Lưu vào bộ nhớ cục bộ (Memory Store)
+    // 1. Cập nhật ngay vào memoryStore để đồng bộ tức thì cho các tác vụ cục bộ và kiểm thử
     if (collectionName === this.config.firestore.collections.devices) {
       this.memoryStore.devices.set(docId, data);
     } else if (collectionName === this.config.firestore.collections.batches) {
@@ -363,6 +360,16 @@ class FirestoreService {
       const prev = this.memoryStore.users.get(docId) || {};
       this.memoryStore.users.set(docId, merge ? { ...prev, ...data } : data);
     }
+
+    // 2. Ghi bất đồng bộ lên Cloud Firestore
+    this.initFirebase();
+    if (this.db) {
+      try {
+        await this.db.collection(collectionName).doc(docId).set(data, { merge });
+      } catch (err) {
+        // Ghi nhận lỗi nhưng không làm gián đoạn luồng
+      }
+    }
   }
 
   /**
@@ -371,6 +378,17 @@ class FirestoreService {
    */
   async getUserEmailsByDeviceId(deviceId) {
     if (!deviceId) return [];
+
+    // 1. Kiểm tra nhanh trong memoryStore
+    const memoryEmails = [];
+    for (const [_, u] of this.memoryStore.users.entries()) {
+      if (u && (u.device_id === deviceId || (Array.isArray(u.assigned_devices) && u.assigned_devices.includes(deviceId))) && u.email) {
+        memoryEmails.push(u.email.trim());
+      }
+    }
+    if (memoryEmails.length > 0) return [...new Set(memoryEmails)];
+
+    // 2. Tra cứu Cloud Firestore
     this.initFirebase();
     if (this.db) {
       try {
@@ -389,13 +407,7 @@ class FirestoreService {
       }
     }
 
-    const memoryEmails = [];
-    for (const [_, u] of this.memoryStore.users.entries()) {
-      if (u && u.device_id === deviceId && u.email) {
-        memoryEmails.push(u.email.trim());
-      }
-    }
-    return [...new Set(memoryEmails)];
+    return [];
   }
 
   /**

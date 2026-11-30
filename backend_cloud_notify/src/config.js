@@ -20,7 +20,7 @@ module.exports = {
 
   firestore: {
     serviceAccountPath: process.env.FIREBASE_SERVICE_ACCOUNT_PATH || './serviceAccountKey.json',
-    projectId: process.env.FIREBASE_PROJECT_ID || 'aerodry-iot-g21',
+    projectId: process.env.FIREBASE_PROJECT_ID || 'aerodry-iot',
     // Mục 3.7: Mẫu cảm biến lưu định kỳ dự kiến mỗi 60 giây (60000 ms), độc lập với chu kỳ 2.5s của web
     sampleSaveIntervalMs: Number(process.env.SENSOR_SAMPLE_SAVE_INTERVAL_MS || 60000),
     collections: {
