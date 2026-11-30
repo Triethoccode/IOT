@@ -464,6 +464,42 @@ class FirestoreService {
       updated_at_ms: Date.now(),
     });
   }
+
+  /**
+   * Lưu trạng thái điều khiển chấp hành trực tiếp vào collection `devices`
+   */
+  async saveDeviceActuators(deviceId, actuators = {}, drying = {}, nowMs = Date.now()) {
+    if (!deviceId) return null;
+    this.initFirebase();
+    const docData = {
+      device_id: deviceId,
+      updated_at_ms: nowMs,
+      updated_at: new Date(nowMs).toISOString(),
+    };
+    if (actuators && typeof actuators === 'object' && Object.keys(actuators).length > 0) {
+      docData.actuators = actuators;
+    }
+    if (drying && typeof drying === 'object' && Object.keys(drying).length > 0) {
+      docData.drying = drying;
+    }
+    await this._saveDoc(this.config.firestore.collections.devices || 'devices', deviceId, docData, true);
+    return docData;
+  }
+
+  /**
+   * Lấy thông tin 1 thiết bị theo device_id
+   */
+  async getDevice(deviceId) {
+    if (!deviceId) return null;
+    this.initFirebase();
+    if (this.db) {
+      try {
+        const snap = await this.db.collection(this.config.firestore.collections.devices || 'devices').doc(deviceId).get();
+        if (snap.exists) return { device_id: snap.id, ...snap.data() };
+      } catch (_) {}
+    }
+    return this.memoryStore.devices.get(deviceId) || null;
+  }
 }
 
 module.exports = { FirestoreService };

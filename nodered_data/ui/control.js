@@ -308,6 +308,24 @@
         state.demo_fast_dry = params.demo_fast_dry;
         window.adShowToast(state.demo_fast_dry ? 'Demo: Chờ khô 10 giây' : 'Chuẩn: Chờ khô 180 giây', 'info');
       }
+      if (typeof fetch === 'function') {
+        try {
+          fetch('/api/device/actuators', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              device_id: state.deviceId || 'esp32_01',
+              fan_state: state.fan_active ? 'ON' : 'OFF',
+              rod_state: state.rack_state === 1 ? 'EXTENDED' : 'RETRACTED',
+              light_state: state.light_active ? 'ON' : 'OFF',
+              control_mode: state.control_mode,
+              light_mode: state.light_mode,
+              drying_seconds: state.drying_seconds,
+              fan_timer_sec: fanTimerSeconds
+            })
+          }).catch(() => {});
+        } catch (_) {}
+      }
       render();
       return;
     }

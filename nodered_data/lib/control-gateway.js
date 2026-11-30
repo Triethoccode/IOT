@@ -6,8 +6,8 @@ const crypto = require('node:crypto');
 class ControlGateway {
   constructor({ deviceId = 'esp32_01', groupId = 'G21_24C11', offlineMs = 25000,
     ackMs = 5000, sessionMs = 3600000, email = '', passwordHash = '',
-    verifyIdentity, id = () => `CMD_${crypto.randomUUID()}` } = {}) {
-    Object.assign(this, { deviceId, groupId, offlineMs, ackMs, sessionMs, email, passwordHash, id });
+    verifyIdentity, firestoreService, id = () => `CMD_${crypto.randomUUID()}` } = {}) {
+    Object.assign(this, { deviceId, groupId, offlineMs, ackMs, sessionMs, email, passwordHash, verifyIdentity, firestoreService, id });
     this.verifyIdentity = verifyIdentity || ((user, password) => {
       // Local adapter for integration. Triet can replace with verified Firebase identity.
       if (!user || typeof user !== 'string' || !password || typeof password !== 'string') {
@@ -62,6 +62,22 @@ class ControlGateway {
         fan_started_at_ms: null,
         last_updated_ms: now
       };
+      if (this.firestoreService) {
+        let doc = null;
+        if (this.firestoreService.memoryStore?.devices) {
+          doc = this.firestoreService.memoryStore.devices.get(devId);
+        }
+        if (doc && doc.actuators) {
+          if (doc.actuators.fan_state !== undefined) s.fan_active = doc.actuators.fan_state === 'ON';
+          if (doc.actuators.rod_state !== undefined) s.rack_state = doc.actuators.rod_state === 'EXTENDED' ? 1 : 0;
+          if (doc.actuators.light_state !== undefined) s.light_active = doc.actuators.light_state === 'ON';
+          if (doc.actuators.control_mode) s.control_mode = doc.actuators.control_mode;
+          if (doc.actuators.light_mode) s.light_mode = doc.actuators.light_mode;
+        }
+        if (doc && doc.drying && (doc.drying.total_drying_sec || doc.drying.drying_seconds)) {
+          s.drying_seconds = Number(doc.drying.total_drying_sec || doc.drying.drying_seconds);
+        }
+      }
       this.shadows.set(devId, s);
       return { ...s };
     }
@@ -145,6 +161,18 @@ class ControlGateway {
     if (patch.weather_type !== undefined) s.weather_type = patch.weather_type;
     s.last_updated_ms = now;
     this.shadows.set(devId, s);
+    if (this.firestoreService && typeof this.firestoreService.saveDeviceActuators === 'function') {
+      this.firestoreService.saveDeviceActuators(devId, {
+        fan_state: s.fan_active ? 'ON' : 'OFF',
+        rod_state: s.rack_state === 1 ? 'EXTENDED' : 'RETRACTED',
+        light_state: s.light_active ? 'ON' : 'OFF',
+        control_mode: s.control_mode,
+        light_mode: s.light_mode
+      }, {
+        total_drying_sec: s.drying_seconds,
+        drying_seconds: s.drying_seconds
+      }, now).catch?.(() => {});
+    }
     return { ...s };
   }
 

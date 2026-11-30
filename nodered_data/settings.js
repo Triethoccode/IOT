@@ -570,17 +570,38 @@ module.exports = {
      * will allow the `os` module to be accessed in a Function node using:
      *    global.get("os")
      */
-    functionGlobalContext: {
-        aeroDryAuth: new (require('./lib/auth-service').AuthService)(),
-        aeroDryControl: new (require('./lib/control-gateway').ControlGateway)({
+    functionGlobalContext: (() => {
+        const firestoreService = new (require('./lib/services/firestoreService').FirestoreService)();
+        const controlGateway = new (require('./lib/control-gateway').ControlGateway)({
             verifyIdentity: (user, password) => {
               const auth = new (require('./lib/auth-service').AuthService)();
               return auth.verifyCredentials(user, password);
+            },
+            firestoreService
+        });
+        firestoreService.getAllDevices().then(devs => {
+          if (Array.isArray(devs)) {
+            for (const doc of devs) {
+              if (doc && doc.device_id && doc.actuators) {
+                controlGateway.updateShadow(doc.device_id, {
+                  fan_state: doc.actuators.fan_state,
+                  rod_state: doc.actuators.rod_state,
+                  light_state: doc.actuators.light_state,
+                  control_mode: doc.actuators.control_mode,
+                  light_mode: doc.actuators.light_mode,
+                  total_drying_sec: doc.drying?.total_drying_sec || doc.drying?.drying_seconds || 0
+                });
+              }
             }
-        }),
-        aeroDryRoute: require('./lib/route-message').routeMessage,
-        aeroDryBackend: require('./lib/services/index').createAeroDryBackend(),
-    },
+          }
+        }).catch(() => {});
+        return {
+            aeroDryAuth: new (require('./lib/auth-service').AuthService)(),
+            aeroDryControl: controlGateway,
+            aeroDryRoute: require('./lib/route-message').routeMessage,
+            aeroDryBackend: require('./lib/services/index').createAeroDryBackend({}, { firestoreService }),
+        };
+    })(),
 
     /** The maximum number of messages nodes will buffer internally as part of their
      * operation. This applies across a range of nodes that operate on message sequences.

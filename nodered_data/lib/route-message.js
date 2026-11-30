@@ -37,6 +37,40 @@ function routeMessage(gateway, msg, now = Date.now()) {
         drying_seconds: Number(p.drying_sec || 0), fan_active: !!p.fan, light_active: !!p.light,
         control_mode: p.mode || 'AUTO', wifi_rssi: null, device_ip: 'Simulation' } };
     }
+  } else if (msg.topic === 'simulation_command') {
+    const session = gateway.sessions.get(socketid);
+    const p = msg.payload || {};
+    const devId = p.device_id || session?.deviceId || gateway.deviceId;
+    let patch = {};
+    if (p.action === 'SET_FAN') {
+      patch.fan_state = p.params?.state;
+      patch.fan_active = p.params?.state === 'ON';
+    } else if (p.action === 'SET_ROD') {
+      patch.rod_state = p.params?.target;
+      patch.rack_state = p.params?.target === 'EXTENDED' ? 1 : 0;
+    } else if (p.action === 'SET_LIGHT') {
+      patch.light_state = p.params?.state;
+      patch.light_mode = p.params?.mode;
+    } else if (p.action === 'SET_MODE') {
+      patch.control_mode = p.params?.mode;
+    } else if (p.action === 'RESET_COUNTER') {
+      patch.drying_seconds = 0;
+    } else {
+      patch = p;
+    }
+    const shadow = gateway.updateShadow(devId, patch, now);
+    feedback.push(gateway.result('ACCEPTED', 'OK', socketid, {
+      device_id: devId,
+      resulting_state: {
+        rod_state: shadow.rack_state === 1 ? 'EXTENDED' : 'RETRACTED',
+        fan_state: shadow.fan_active ? 'ON' : 'OFF',
+        light_state: shadow.light_active ? 'ON' : 'OFF',
+        control_mode: shadow.control_mode,
+        light_mode: shadow.light_mode,
+        total_drying_sec: shadow.drying_seconds,
+        demo_fast_dry: shadow.demo_fast_dry
+      }
+    }));
   } else if (msg.topic !== '$tick') {
     const result = gateway.command(msg, now);
     mqtt = result.mqtt || null;
