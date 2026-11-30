@@ -60,4 +60,11 @@ test('multi-device and logout reset actuator states so esp32_01 fan does not ble
   // 4. Nếu esp32_01 gửi telemetry khi đang ở esp32_02, phải bị bỏ qua
   u.receive({device_id:'esp32_01',temperature:32,fan:true,fan_active:true});
   assert.equal(u.get('ad-fan-label').textContent, 'Đang tắt');
+
+  // 5. Đăng xuất khỏi esp32_02 và đăng nhập lại esp32_01 -> Khôi phục chính xác trạng thái quạt BẬT từ Device Shadow
+  u.context.window.adLogout();
+  u.receive({kind:'auth',ok:true,deviceId:'esp32_01',device_state:{fan_active:true,rack_state:0,drying_seconds:120}});
+  assert.equal(u.get('ad-fan-label').textContent, 'Đang bật');
+  assert.equal(u.get('ad-rack-badge').textContent, 'Dưới hiên');
+  assert.equal(u.get('ad-timer-clock').textContent, '00:02:00');
 });

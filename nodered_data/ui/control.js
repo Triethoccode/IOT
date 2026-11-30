@@ -918,6 +918,21 @@
     });
     if (el('ad-sim-panel')) { el('ad-sim-panel').style.opacity = '1'; el('ad-sim-panel').style.pointerEvents = 'auto'; }
     text('ad-advice-text', state.simulation ? 'Chế độ Demo Web: tương tác trực quan thời gian thực' : !state.online ? 'Thiết bị Offline. Trạng thái cuối có thể đã cũ.' : 'Vị trí hiển thị là yêu cầu điều khiển; servo không có cảm biến phản hồi.');
+
+    if (state.authenticated && state.deviceId) {
+      try {
+        localStorage.setItem('aerodry_shadow_' + state.deviceId, JSON.stringify({
+          rack_state: state.rack_state,
+          fan_active: state.fan_active,
+          light_active: state.light_active,
+          control_mode: state.control_mode,
+          light_mode: state.light_mode,
+          drying_seconds: state.drying_seconds,
+          fan_timer_sec: fanTimerSeconds,
+          saved_at_ms: Date.now()
+        }));
+      } catch (_) {}
+    }
   }
 
   scope.$watch('msg', function(msg) {
@@ -939,6 +954,48 @@
           localStorage.setItem('aerodry_device_id', state.deviceId);
         } catch (_) {}
         text('ad-user-name', state.email);
+
+        // Hydrate Device Shadow (Khôi phục trạng thái nút bấm từ Server hoặc Cache)
+        const ds = (p.device_state && typeof p.device_state === 'object') ? p.device_state : null;
+        let cached = null;
+        try {
+          const raw = localStorage.getItem('aerodry_shadow_' + state.deviceId);
+          if (raw) cached = JSON.parse(raw);
+        } catch (_) {}
+
+        const src = ds || cached;
+        if (src && typeof src === 'object') {
+          if (src.rack_state !== undefined) state.rack_state = src.rack_state;
+          if (src.fan_active !== undefined) state.fan_active = Boolean(src.fan_active);
+          if (src.light_active !== undefined) state.light_active = Boolean(src.light_active);
+          if (src.control_mode) state.control_mode = src.control_mode;
+          if (src.light_mode) state.light_mode = src.light_mode;
+          if (src.drying_seconds !== undefined) {
+            let baseSec = Number(src.drying_seconds || 0);
+            if (cached?.saved_at_ms && state.rack_state === 1) {
+              const diffSec = Math.max(0, Math.floor((Date.now() - cached.saved_at_ms) / 1000));
+              baseSec += diffSec;
+            }
+            state.drying_seconds = baseSec;
+          }
+          if (src.demo_fast_dry !== undefined) state.demo_fast_dry = Boolean(src.demo_fast_dry);
+          if (src.temperature != null) state.temperature = src.temperature;
+          if (src.humidity != null) state.humidity = src.humidity;
+          if (src.rain_percent != null) state.rain_percent = src.rain_percent;
+          if (src.weather_type) state.weather_type = src.weather_type;
+
+          const remainFanSec = ds?.fan_remaining_sec || (cached?.fan_timer_sec && cached?.saved_at_ms ? Math.max(0, cached.fan_timer_sec - Math.floor((Date.now() - cached.saved_at_ms) / 1000)) : 0);
+          if (state.fan_active && remainFanSec > 0) {
+            fanTimerSeconds = remainFanSec;
+            if (el('ad-fan-timer-banner')) el('ad-fan-timer-banner').style.display = 'block';
+            if (el('ad-fan-countdown')) text('ad-fan-countdown', formatHms(fanTimerSeconds));
+          } else if (remainFanSec <= 0 && cached?.fan_timer_sec) {
+            state.fan_active = false;
+            fanTimerSeconds = 0;
+            if (el('ad-fan-timer-banner')) el('ad-fan-timer-banner').style.display = 'none';
+          }
+        }
+
         if (state.role === 'admin') {
           window.adRefreshAdminOverview();
         }
@@ -1004,6 +1061,20 @@
       if (savedDevice) {
         state.deviceId = savedDevice;
         text('ad-device-badge', 'Thiết bị: ' + savedDevice);
+        try {
+          const raw = localStorage.getItem('aerodry_shadow_' + savedDevice);
+          if (raw) {
+            const cached = JSON.parse(raw);
+            if (cached && typeof cached === 'object') {
+              if (cached.rack_state !== undefined) state.rack_state = cached.rack_state;
+              if (cached.fan_active !== undefined) state.fan_active = Boolean(cached.fan_active);
+              if (cached.light_active !== undefined) state.light_active = Boolean(cached.light_active);
+              if (cached.control_mode) state.control_mode = cached.control_mode;
+              if (cached.light_mode) state.light_mode = cached.light_mode;
+              if (cached.drying_seconds !== undefined) state.drying_seconds = Number(cached.drying_seconds);
+            }
+          }
+        } catch (_) {}
       }
       const savedRole = localStorage.getItem('aerodry_user_role');
       if (savedRole) state.role = savedRole;

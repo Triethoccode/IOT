@@ -99,3 +99,31 @@ test('all dashboard controls route through gateway; no optimistic feedback or sa
   const ids=new Set(nodes.map(n=>n.id));
   for(const n of nodes) for(const wire of n.wires || []) for(const id of wire) assert.ok(ids.has(id),`dangling wire ${id}`);
 });
+test('Device Shadow: tracks state per device, calculates background time, and hydrates on login',()=>{
+  const g=new ControlGateway({
+    verifyIdentity:(u,p)=>({ok:true,deviceId:u==='user2'?'esp32_02':'esp32_01'})
+  });
+  // 1. Cập nhật shadow cho esp32_01: đang phơi sào ra (rack_state: 1) và bật quạt sấy 60s
+  g.updateShadow('esp32_01', { rack_state: 1, fan_active: true, fan_timer_sec: 60, drying_seconds: 100 }, now);
+  assert.equal(g.getShadow('esp32_01', now).fan_active, true);
+  assert.equal(g.getShadow('esp32_01', now).drying_seconds, 100);
+
+  // 2. Sau 10 giây vắng mặt: thời gian phơi đếm ngầm thêm 10s (110s), quạt còn 50s
+  const sAfter10 = g.getShadow('esp32_01', now + 10000);
+  assert.equal(sAfter10.drying_seconds, 110);
+  assert.equal(sAfter10.fan_remaining_sec, 50);
+
+  // 3. Đăng nhập user1 (esp32_01) -> Trả về device_state đã tính toán đếm ngầm
+  const res1 = g.login({socketid:'s1',payload:{email:'user1',password:'p'}}, now + 10000);
+  assert.equal(res1.payload.ok, true);
+  assert.equal(res1.payload.deviceId, 'esp32_01');
+  assert.equal(res1.payload.device_state.fan_active, true);
+  assert.equal(res1.payload.device_state.drying_seconds, 110);
+
+  // 4. Đăng nhập user2 (esp32_02) -> Trả về state mặc định độc lập của esp32_02 (Quạt tắt, sào thu)
+  const res2 = g.login({socketid:'s2',payload:{email:'user2',password:'p'}}, now + 10000);
+  assert.equal(res2.payload.ok, true);
+  assert.equal(res2.payload.deviceId, 'esp32_02');
+  assert.equal(res2.payload.device_state.fan_active, false);
+  assert.equal(res2.payload.device_state.drying_seconds, 0);
+});

@@ -36,7 +36,116 @@ class ControlGateway {
     this.loginAttempts = new Map();
     this.pending = null;
     this.device = { online: false, lastSeen: 0, bootId: null, connectionId: null, rssi: null, ip: null };
+    this.devices = new Map();
+    this.shadows = new Map();
     this.brokerOnline = false;
+  }
+
+  getShadow(deviceId, now = Date.now()) {
+    const devId = deviceId || this.deviceId;
+    let s = this.shadows.get(devId);
+    if (!s) {
+      s = {
+        device_id: devId,
+        rack_state: 0,
+        fan_active: false,
+        light_active: false,
+        control_mode: 'AUTO',
+        light_mode: 'AUTO',
+        drying_seconds: 0,
+        demo_fast_dry: false,
+        temperature: null,
+        humidity: null,
+        rain_percent: null,
+        weather_type: 'NANG_RAO',
+        fan_timer_sec: 0,
+        fan_started_at_ms: null,
+        last_updated_ms: now
+      };
+      this.shadows.set(devId, s);
+      return { ...s };
+    }
+
+    // Đếm ngầm thời gian phơi/sấy và đếm ngược quạt khi client vắng mặt
+    const elapsedSec = Math.max(0, Math.floor((now - (s.last_updated_ms || now)) / 1000));
+    if (elapsedSec > 0) {
+      if (s.rack_state === 1) {
+        s.drying_seconds = (s.drying_seconds || 0) + elapsedSec;
+      }
+      if (s.fan_active && s.fan_timer_sec > 0 && s.fan_started_at_ms) {
+        const fanElapsed = Math.floor((now - s.fan_started_at_ms) / 1000);
+        const remain = s.fan_timer_sec - fanElapsed;
+        if (remain <= 0) {
+          s.fan_active = false;
+          s.fan_timer_sec = 0;
+          s.fan_started_at_ms = null;
+        } else {
+          s.fan_remaining_sec = remain;
+        }
+      }
+      s.last_updated_ms = now;
+    }
+    return { ...s };
+  }
+
+  updateShadow(deviceId, patch = {}, now = Date.now()) {
+    const devId = deviceId || this.deviceId;
+    const s = this.getShadow(devId, now);
+    if (patch.rack_state !== undefined) {
+      s.rack_state = patch.rack_state === 'EXTENDED' || patch.rack_state === 1 ? 1 : 0;
+      if (s.rack_state === 1 && s.fan_active) {
+        s.fan_active = false;
+        s.fan_timer_sec = 0;
+        s.fan_started_at_ms = null;
+      }
+    }
+    if (patch.rod_state !== undefined) {
+      s.rack_state = patch.rod_state === 'EXTENDED' ? 1 : 0;
+      if (s.rack_state === 1 && s.fan_active) {
+        s.fan_active = false;
+        s.fan_timer_sec = 0;
+        s.fan_started_at_ms = null;
+      }
+    }
+    if (patch.fan_active !== undefined) {
+      s.fan_active = Boolean(patch.fan_active);
+      if (s.fan_active) {
+        s.fan_started_at_ms = s.fan_started_at_ms || now;
+        if (patch.fan_timer_sec) s.fan_timer_sec = patch.fan_timer_sec;
+      } else {
+        s.fan_timer_sec = 0;
+        s.fan_started_at_ms = null;
+      }
+    }
+    if (patch.fan_state !== undefined) {
+      s.fan_active = patch.fan_state === 'ON';
+      if (s.fan_active) {
+        s.fan_started_at_ms = s.fan_started_at_ms || now;
+        if (patch.fan_timer_sec) s.fan_timer_sec = patch.fan_timer_sec;
+      } else {
+        s.fan_timer_sec = 0;
+        s.fan_started_at_ms = null;
+      }
+    }
+    if (patch.light_active !== undefined) s.light_active = Boolean(patch.light_active);
+    if (patch.light_state !== undefined) s.light_active = patch.light_state === 'ON';
+    if (patch.control_mode !== undefined) s.control_mode = patch.control_mode;
+    if (patch.mode !== undefined) s.control_mode = patch.mode;
+    if (patch.light_mode !== undefined) s.light_mode = patch.light_mode;
+    if (patch.drying_seconds !== undefined) s.drying_seconds = Number(patch.drying_seconds);
+    if (patch.total_drying_sec !== undefined) s.drying_seconds = Number(patch.total_drying_sec);
+    if (patch.drying_sec !== undefined) s.drying_seconds = Number(patch.drying_sec);
+    if (patch.demo_fast_dry !== undefined) s.demo_fast_dry = Boolean(patch.demo_fast_dry);
+    if (patch.temperature !== undefined) s.temperature = patch.temperature;
+    if (patch.temp !== undefined) s.temperature = patch.temp;
+    if (patch.humidity !== undefined) s.humidity = patch.humidity;
+    if (patch.hum !== undefined) s.humidity = patch.hum;
+    if (patch.rain_percent !== undefined) s.rain_percent = patch.rain_percent;
+    if (patch.rain_pct !== undefined) s.rain_percent = patch.rain_pct;
+    if (patch.weather_type !== undefined) s.weather_type = patch.weather_type;
+    s.last_updated_ms = now;
+    this.shadows.set(devId, s);
+    return { ...s };
   }
 
   connection(now) {
@@ -91,6 +200,7 @@ class ControlGateway {
       this.sessions.set(socket, { expires: now + this.sessionMs, simulation: false, email: p.email, deviceId, fullName, role });
       this.lastAuthenticatedEmail = p.email;
     }
+    const shadow = ok ? this.getShadow(deviceId, now) : undefined;
     return {
       socketid: socket,
       payload: {
@@ -101,7 +211,8 @@ class ControlGateway {
         email: ok ? p.email : undefined,
         deviceId: ok ? deviceId : undefined,
         fullName: ok ? fullName : undefined,
-        role: ok ? role : undefined
+        role: ok ? role : undefined,
+        device_state: shadow
       }
     };
   }
@@ -175,6 +286,9 @@ class ControlGateway {
       !p || (p.device_id !== this.deviceId && p.device_id !== pending.device_id) || p.boot_id !== pending.boot_id || p.connection_id !== pending.connection_id || p.cmd_id !== pending.cmd_id ||
       !['ACCEPTED', 'REJECTED', 'EXPIRED'].includes(p.status)) return null;
     this.pending = null;
+    if (p.resulting_state) {
+      this.updateShadow(p.device_id || pending.device_id, p.resulting_state, now);
+    }
     return this.result(p.status, p.reason, pending.socketid, { cmd_id: p.cmd_id, resulting_state: p.resulting_state, device_id: p.device_id });
   }
 }

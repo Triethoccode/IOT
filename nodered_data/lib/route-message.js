@@ -24,13 +24,15 @@ function routeMessage(gateway, msg, now = Date.now()) {
   } else if (msg.topic === `aerodry/g21/${gateway.deviceId}/ack`) {
     const result = gateway.ack(msg, now);
     if (result) feedback.push(result);
-  } else if (msg.topic === `aerodry/g21/sim/${gateway.deviceId}/telemetry`) {
+  } else if (msg.topic === `aerodry/g21/sim/${gateway.deviceId}/telemetry` || (msg.topic?.startsWith('aerodry/g21/sim/') && msg.topic?.endsWith('/telemetry'))) {
     const session = gateway.sessions.get(socketid);
     if (!session?.simulation) feedback.push(gateway.result('REJECTED', 'SIMULATION_DISABLED', socketid));
     else if (msg.payload && typeof msg.payload === 'object') {
       const p = msg.payload;
+      const devId = p.device_id || session.deviceId || gateway.deviceId;
+      gateway.updateShadow(devId, p, now);
       // UI preview only: never feeds real telemetry/history/notifications.
-      simulation = { socketid, payload: { is_simulation: true, device_id: p.device_id || gateway.deviceId, temperature: Number(p.temp), humidity: Number(p.hum),
+      simulation = { socketid, payload: { is_simulation: true, device_id: devId, temperature: Number(p.temp), humidity: Number(p.hum),
         rain_percent: Number(p.rain_pct), weather_type: p.weather_type, rack_state: p.rack_state,
         drying_seconds: Number(p.drying_sec || 0), fan_active: !!p.fan, light_active: !!p.light,
         control_mode: p.mode || 'AUTO', wifi_rssi: null, device_ip: 'Simulation' } };
