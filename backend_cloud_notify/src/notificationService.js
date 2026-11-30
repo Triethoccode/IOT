@@ -32,6 +32,21 @@ class NotificationService {
     this.firestoreService = firestoreService;
   }
 
+  getLocalUserEmail() {
+    try {
+      const fs = require('fs');
+      const path = require('path');
+      const localPath = path.resolve(__dirname, '../../nodered_data/control.local.json');
+      if (fs.existsSync(localPath)) {
+        const data = JSON.parse(fs.readFileSync(localPath, 'utf8'));
+        if (data && data.email && typeof data.email === 'string' && data.email.includes('@')) {
+          return data.email.trim();
+        }
+      }
+    } catch (_) {}
+    return null;
+  }
+
   /**
    * [W21 - F21, F22] Xử lý bản tin sự kiện từ ESP32 và gửi PushSafer / Email SMTP:
    * - AUTO_RAIN_RETRACT: Thu tự động do mưa -> Gửi PushSafer + Email
@@ -103,7 +118,10 @@ class NotificationService {
       } catch (_) {}
     }
     if (!targetEmails || targetEmails.length === 0) {
-      if (this.config.smtp.recipientEmail) {
+      const localEmail = this.getLocalUserEmail();
+      if (localEmail) {
+        targetEmails = [localEmail];
+      } else if (this.config.smtp.recipientEmail) {
         targetEmails = [this.config.smtp.recipientEmail];
       }
     }

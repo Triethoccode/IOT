@@ -1,6 +1,6 @@
 /* Embedded into ui_stitch_webapp by scripts/build-control-flow.js. */
 (function(scope) {
-  const state = { online: false, authenticated: false, pending: false, simulation: false,
+  const state = { online: false, authenticated: false, email: null, pending: false, simulation: false,
     temperature: null, humidity: null, rain_percent: null, drying_seconds: 0,
     rack_state: null, fan_active: false, light_active: false, control_mode: 'AUTO', light_mode: 'AUTO' };
   const root = document.getElementById('aerodry-stitch-app');
@@ -92,6 +92,7 @@
       window.adShowToast(errMsg, 'error');
       return;
     }
+    state.loginEmailAttempt = email;
     window.adClearLoginError();
     const btn = el('ad-btn-login-submit');
     if (btn) { btn.disabled = true; btn.style.opacity = '0.7'; }
@@ -102,6 +103,7 @@
 
   window.adLogout = () => {
     state.authenticated = false;
+    state.email = null;
     window.adClearLoginError();
     render();
     send('login_action', { action: 'LOGOUT' });
@@ -117,7 +119,10 @@
     if (show) {
       if (el('ad-forgot-step1')) el('ad-forgot-step1').style.display = 'block';
       if (el('ad-forgot-step2')) el('ad-forgot-step2').style.display = 'none';
-      const curEmail = (el('ad-login-email')?.value || '').trim();
+      let curEmail = (el('ad-login-email')?.value || state.email || '').trim();
+      if (!curEmail) {
+        try { curEmail = localStorage.getItem('aerodry_user_email') || ''; } catch (_) {}
+      }
       if (curEmail && el('ad-forgot-email')) el('ad-forgot-email').value = curEmail;
     }
   };
@@ -266,6 +271,11 @@
   function render() {
     el('view-login').style.display = state.authenticated ? 'none' : 'flex';
     el('view-dashboard').style.display = state.authenticated ? 'block' : 'none';
+    let displayEmail = state.email;
+    if (!displayEmail) {
+      try { displayEmail = localStorage.getItem('aerodry_user_email'); } catch (_) {}
+    }
+    if (displayEmail) text('ad-user-name', displayEmail);
     text('ad-connection', state.simulation ? 'MÔ PHỎNG — khóa tải thật' : state.online ? 'ONLINE' : 'OFFLINE / dữ liệu cũ');
     text('ad-last-seen', state.last_seen_ms ? new Date(state.last_seen_ms).toLocaleTimeString('vi-VN') : 'Chưa nhận heartbeat');
     text('ad-rssi-val', state.rssi ?? '—'); text('ad-ip-val', state.ip || '—');
@@ -303,6 +313,9 @@
       if (btn) { btn.disabled = false; btn.style.opacity = '1'; }
       state.authenticated = p.ok === true;
       if (p.ok) {
+        state.email = p.email || state.loginEmailAttempt || (el('ad-login-email') ? el('ad-login-email').value : '') || 'tranminhtriet2406@gmail.com';
+        try { localStorage.setItem('aerodry_user_email', state.email); } catch (_) {}
+        text('ad-user-name', state.email);
         window.adClearLoginError();
         window.adShowToast(p.message || 'Đăng nhập thành công!', 'success');
       } else {
@@ -341,7 +354,18 @@
     render();
   });
 
-  const init = setTimeout(() => { theme(); render(); }, 30);
+  const init = setTimeout(() => {
+    try {
+      const savedEmail = localStorage.getItem('aerodry_user_email');
+      if (savedEmail) {
+        state.email = savedEmail;
+        if (el('ad-login-email')) el('ad-login-email').value = savedEmail;
+        text('ad-user-name', savedEmail);
+      }
+    } catch (_) {}
+    theme();
+    render();
+  }, 30);
   const watchdog = setInterval(() => {
     if (state.online && Date.now() - lastConnectionAt > 5000) { state.online = false; state.pending = false; render(); }
   }, 1000);

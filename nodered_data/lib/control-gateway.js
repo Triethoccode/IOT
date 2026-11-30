@@ -83,8 +83,11 @@ class ControlGateway {
     const message = typeof verifyResult === 'object' && verifyResult?.message ? verifyResult.message : (ok ? 'Đăng nhập thành công.' : 'Thông tin đăng nhập không chính xác.');
 
     this.sessions.delete(socket);
-    if (ok) this.sessions.set(socket, { expires: now + this.sessionMs, simulation: false });
-    return { socketid: socket, payload: { kind: 'auth', ok, reason, message } };
+    if (ok) {
+      this.sessions.set(socket, { expires: now + this.sessionMs, simulation: false, email: p.email });
+      this.lastAuthenticatedEmail = p.email;
+    }
+    return { socketid: socket, payload: { kind: 'auth', ok, reason, message, email: ok ? p.email : undefined } };
   }
 
   heartbeat(msg, now) {
