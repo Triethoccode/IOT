@@ -881,7 +881,7 @@
     text('ad-auto-label', state.control_mode === 'AUTO' ? 'Tự động' : 'Thủ công');
     text('ad-sim-label', state.simulation ? 'Đang bật' : 'Đang tắt');
     text('ad-fan-label', state.fan_active ? 'Đang bật' : 'Đang tắt');
-    text('ad-light-label', state.light_active ? (state.light_mode === 'AUTO' ? 'Đang bật (Tự động)' : 'Đang bật (Thủ công)') : (state.light_mode === 'AUTO' ? 'Đang tắt (Tự động)' : 'Đang tắt (Thủ công)'));
+    text('ad-light-label', state.light_active ? 'Đang bật' : 'Đang tắt');
     text('ad-fast-dry-label', state.demo_fast_dry ? 'Demo: chờ khô 10 giây' : 'Chuẩn: chờ khô 180 giây');
     for (const [id, on] of [['ad-sw-auto',state.control_mode==='AUTO'],['ad-sw-sim',state.simulation],['ad-sw-fan',state.fan_active],['ad-sw-light',state.light_active]]) el(id)?.classList.toggle('on',on);
     el('ad-fan-icon')?.classList.toggle('spin',state.fan_active);
