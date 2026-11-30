@@ -161,9 +161,9 @@ class ControlGateway {
     const cmd_id = this.id();
     const packet = { ...command, cmd_id, device_id: this.deviceId, boot_id: this.device.bootId,
       connection_id: this.device.connectionId, issued_at: Math.floor(now / 1000), ttl_sec: 5 };
-    this.pending = { cmd_id, socketid: msg.socketid, deadline: now + this.ackMs, boot_id: this.device.bootId, connection_id: this.device.connectionId };
+    this.pending = { cmd_id, socketid: msg.socketid, deadline: now + this.ackMs, boot_id: this.device.bootId, connection_id: this.device.connectionId, device_id: this.deviceId };
     return { mqtt: { topic: `aerodry/g21/${this.deviceId}/cmd`, payload: JSON.stringify(packet), qos: '0', retain: false },
-      feedback: this.result('PENDING', 'WAITING_ACK', msg.socketid, { cmd_id }) };
+      feedback: this.result('PENDING', 'WAITING_ACK', msg.socketid, { cmd_id, device_id: this.deviceId }) };
   }
 
   ack(msg, now) {
@@ -174,7 +174,7 @@ class ControlGateway {
       !p || p.device_id !== this.deviceId || p.boot_id !== pending.boot_id || p.connection_id !== pending.connection_id || p.cmd_id !== pending.cmd_id ||
       !['ACCEPTED', 'REJECTED', 'EXPIRED'].includes(p.status)) return null;
     this.pending = null;
-    return this.result(p.status, p.reason, pending.socketid, { cmd_id: p.cmd_id, resulting_state: p.resulting_state });
+    return this.result(p.status, p.reason, pending.socketid, { cmd_id: p.cmd_id, resulting_state: p.resulting_state, device_id: p.device_id });
   }
 }
 

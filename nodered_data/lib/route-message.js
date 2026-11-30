@@ -30,7 +30,7 @@ function routeMessage(gateway, msg, now = Date.now()) {
     else if (msg.payload && typeof msg.payload === 'object') {
       const p = msg.payload;
       // UI preview only: never feeds real telemetry/history/notifications.
-      simulation = { socketid, payload: { is_simulation: true, temperature: Number(p.temp), humidity: Number(p.hum),
+      simulation = { socketid, payload: { is_simulation: true, device_id: p.device_id || gateway.deviceId, temperature: Number(p.temp), humidity: Number(p.hum),
         rain_percent: Number(p.rain_pct), weather_type: p.weather_type, rack_state: p.rack_state,
         drying_seconds: Number(p.drying_sec || 0), fan_active: !!p.fan, light_active: !!p.light,
         control_mode: p.mode || 'AUTO', wifi_rssi: null, device_ip: 'Simulation' } };

@@ -483,7 +483,9 @@
       window.adShowToast('☀️ Trời nắng ráo! Sào mở ra ngoài trời đón nắng, tắt đèn và quạt.', 'success');
     }
 
-    send('aerodry/g21/sim/esp32_01/telemetry', {
+    const currentDevice = state.deviceId || 'esp32_01';
+    send('aerodry/g21/sim/' + currentDevice + '/telemetry', {
+      device_id: currentDevice,
       temp: values[0],
       hum: values[1],
       rain_pct: values[2],
@@ -925,14 +927,17 @@
         window.adShowToast(errMsg, 'error');
       }
     } else if (p.kind === 'simulation') {
+      if (p.device_id && state.deviceId && p.device_id !== state.deviceId) return;
       state.simulation = p.enabled;
       state.temperature = state.humidity = state.rain_percent = state.rack_state = null;
       state.drying_seconds = 0;
     } else if (p.kind === 'connection') {
+      if (p.device_id && state.deviceId && p.device_id !== state.deviceId) return;
       lastConnectionAt = Date.now();
       Object.assign(state, { online: p.online, last_seen_ms: p.last_seen_ms, rssi: p.rssi, ip: p.ip });
       if (!p.online) state.pending = false;
     } else if (p.kind === 'command_result') {
+      if (p.device_id && state.deviceId && p.device_id !== state.deviceId) return;
       state.pending = p.status === 'PENDING';
       if (p.reason === 'UNAUTHENTICATED') {
         state.authenticated = false;
@@ -950,6 +955,7 @@
         }
       }
     } else if ('temperature' in p && Boolean(p.is_simulation) === state.simulation) {
+      if (p.device_id && state.deviceId && p.device_id !== state.deviceId) return;
       Object.assign(state,p);
     }
     render();
