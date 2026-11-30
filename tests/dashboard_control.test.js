@@ -31,7 +31,7 @@ test('UI waits for server authentication and device ACK; clicking never invents 
   u.receive({kind:'command_result',status:'TIMEOUT',reason:'ACK_TIMEOUT'});
   assert.equal(u.get('ad-rack-badge').textContent,'Chưa có trạng thái');
   u.receive({kind:'command_result',status:'ACCEPTED',reason:'OK',resulting_state:{rod_state:'RETRACTED',fan_state:'OFF',light_state:'OFF',control_mode:'MANUAL',light_mode:'AUTO',total_drying_sec:10}});
-  assert.equal(u.get('ad-rack-badge').textContent,'Yêu cầu thu (0°)');
+  assert.equal(u.get('ad-rack-badge').textContent,'Dưới hiên');
   u.receive({kind:'connection',online:false}); assert.equal(u.controls[0].disabled,true);
 });
 test('reset cancellation sends nothing and simulation cannot emit a device command',()=>{
