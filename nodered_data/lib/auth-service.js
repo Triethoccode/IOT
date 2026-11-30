@@ -65,7 +65,7 @@ class AuthService {
 
   getRegisteredEmails() {
     const local = this.getLocalConfig();
-    const emails = new Set(['admin@aerodry.vn', 'admin@aerodry.com', 'tranminhtriet2406@gmail.com']);
+    const emails = new Set(['admin@aerodry.vn', 'admin@aerodry.com']);
     if (local.email) emails.add(local.email.trim().toLowerCase());
     if (process.env.AERODRY_CONTROL_EMAIL) emails.add(process.env.AERODRY_CONTROL_EMAIL.trim().toLowerCase());
     return emails;
@@ -97,8 +97,8 @@ class AuthService {
       }
     }
 
-    // 2. Kiểm tra mật khẩu demo mặc định
-    if (['admin@aerodry.vn', 'admin@aerodry.com', 'tranminhtriet2406@gmail.com'].includes(cleanEmail)) {
+    // 2. Kiểm tra mật khẩu demo mặc định (tài khoản hệ thống)
+    if (['admin@aerodry.vn', 'admin@aerodry.com'].includes(cleanEmail)) {
       if (password === 'AeroDry@2026' || password === 'AeroDry@2026!') {
         return { ok: true, reason: 'OK', message: 'Đăng nhập thành công.' };
       }

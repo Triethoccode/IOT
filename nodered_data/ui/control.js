@@ -313,7 +313,7 @@
       if (btn) { btn.disabled = false; btn.style.opacity = '1'; }
       state.authenticated = p.ok === true;
       if (p.ok) {
-        state.email = p.email || state.loginEmailAttempt || (el('ad-login-email') ? el('ad-login-email').value : '') || 'tranminhtriet2406@gmail.com';
+        state.email = p.email || state.loginEmailAttempt || (el('ad-login-email') ? el('ad-login-email').value : '') || 'Tài khoản';
         try { localStorage.setItem('aerodry_user_email', state.email); } catch (_) {}
         text('ad-user-name', state.email);
         window.adClearLoginError();

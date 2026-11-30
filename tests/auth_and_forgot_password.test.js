@@ -22,13 +22,13 @@ test('AuthService: phân biệt chính xác lỗi sai email vs sai mật khẩu'
   assert.match(wrongEmail.message, /không tồn tại/);
 
   // 3. Email tồn tại nhưng sai mật khẩu
-  const wrongPass = auth.verifyCredentials('tranminhtriet2406@gmail.com', 'WrongPassword123!');
+  const wrongPass = auth.verifyCredentials('admin@aerodry.vn', 'WrongPassword123!');
   assert.equal(wrongPass.ok, false);
   assert.equal(wrongPass.reason, 'WRONG_PASSWORD');
   assert.match(wrongPass.message, /không chính xác/);
 
   // 4. Đúng tài khoản & mật khẩu
-  const correct = auth.verifyCredentials('tranminhtriet2406@gmail.com', 'AeroDry@2026');
+  const correct = auth.verifyCredentials('admin@aerodry.vn', 'AeroDry@2026');
   assert.equal(correct.ok, true);
   assert.equal(correct.reason, 'OK');
 });
