@@ -572,9 +572,9 @@ module.exports = {
      */
     functionGlobalContext: (() => {
         const firestoreService = new (require('./lib/services/firestoreService').FirestoreService)();
-        const controlGateway = new (require('./lib/control-gateway').ControlGateway)({
+        const controlGateway = new (require('./lib/fn2_control_gateway').ControlGateway)({
             verifyIdentity: (user, password) => {
-              const auth = new (require('./lib/auth-service').AuthService)();
+              const auth = new (require('./lib/auth').AuthService)();
               return auth.verifyCredentials(user, password);
             },
             firestoreService
@@ -596,9 +596,10 @@ module.exports = {
           }
         }).catch(() => {});
         return {
-            aeroDryAuth: new (require('./lib/auth-service').AuthService)(),
+            aeroDryTelemetry: require('./lib/fn1_telemetry').processTelemetry,
+            aeroDryAuth: new (require('./lib/auth').AuthService)(),
             aeroDryControl: controlGateway,
-            aeroDryRoute: require('./lib/route-message').routeMessage,
+            aeroDryRoute: require('./lib/fn2_control_gateway').routeMessage,
             aeroDryBackend: require('./lib/services/index').createAeroDryBackend({}, { firestoreService }),
         };
     })(),
