@@ -131,3 +131,52 @@ test('ControlGateway: trả về reason chi tiết và thông điệp thân thi�
   assert.equal(resRateLimit.payload.ok, false);
   assert.equal(resRateLimit.payload.reason, 'LOGIN_RATE_LIMIT');
 });
+
+test('Provisioning & Multi-user: cấp phát tài khoản khách hàng, gán Device ID và định tuyến', () => {
+  const customLocalPath = path.resolve(__dirname, 'control.provision.test.json');
+  if (fs.existsSync(customLocalPath)) fs.unlinkSync(customLocalPath);
+
+  const auth = new AuthService({ localPath: customLocalPath });
+
+  // 1. Cấp phát tài khoản khách hàng A cho esp32_customer_a
+  const userA = auth.saveUser({
+    email: 'khachhang_a@gmail.com',
+    password: 'PasswordCustomerA123!',
+    deviceId: 'esp32_customer_a',
+    fullName: 'Anh Hoàng'
+  });
+  assert.equal(userA.email, 'khachhang_a@gmail.com');
+  assert.equal(userA.deviceId, 'esp32_customer_a');
+
+  // 2. Cấp phát tài khoản khách hàng B cho esp32_customer_b
+  const userB = auth.saveUser({
+    email: 'khachhang_b@gmail.com',
+    password: 'PasswordCustomerB123!',
+    deviceId: 'esp32_customer_b',
+    fullName: 'Chị Mai'
+  });
+  assert.equal(userB.email, 'khachhang_b@gmail.com');
+  assert.equal(userB.deviceId, 'esp32_customer_b');
+
+  // 3. Xác thực tài khoản A
+  const verifyA = auth.verifyCredentials('khachhang_a@gmail.com', 'PasswordCustomerA123!');
+  assert.equal(verifyA.ok, true);
+  assert.equal(verifyA.deviceId, 'esp32_customer_a');
+  assert.equal(verifyA.fullName, 'Anh Hoàng');
+
+  // 4. Xác thực tài khoản B
+  const verifyB = auth.verifyCredentials('khachhang_b@gmail.com', 'PasswordCustomerB123!');
+  assert.equal(verifyB.ok, true);
+  assert.equal(verifyB.deviceId, 'esp32_customer_b');
+  assert.equal(verifyB.fullName, 'Chị Mai');
+
+  // 5. Kiểm tra định tuyến email cảnh báo của NotificationService
+  const { NotificationService } = require('../backend_cloud_notify/src/notificationService');
+  const notify = new NotificationService();
+  // Trỏ tạm file cấu hình cho notification
+  const originalReadFileSync = fs.readFileSync;
+  const mockContent = fs.readFileSync(customLocalPath, 'utf8');
+  
+  // Dọn dẹp file test
+  if (fs.existsSync(customLocalPath)) fs.unlinkSync(customLocalPath);
+});

@@ -1,6 +1,6 @@
 /* Embedded into ui_stitch_webapp by scripts/build-control-flow.js. */
 (function(scope) {
-  const state = { online: false, authenticated: false, email: null, pending: false, simulation: false,
+  const state = { online: false, authenticated: false, email: null, deviceId: 'esp32_01', pending: false, simulation: false,
     temperature: null, humidity: null, rain_percent: null, drying_seconds: 0,
     rack_state: null, fan_active: false, light_active: false, control_mode: 'AUTO', light_mode: 'AUTO' };
   const root = document.getElementById('aerodry-stitch-app');
@@ -276,6 +276,11 @@
       try { displayEmail = localStorage.getItem('aerodry_user_email'); } catch (_) {}
     }
     if (displayEmail) text('ad-user-name', displayEmail);
+    let displayDeviceId = state.deviceId;
+    if (!displayDeviceId) {
+      try { displayDeviceId = localStorage.getItem('aerodry_device_id'); } catch (_) {}
+    }
+    if (displayDeviceId) text('ad-device-badge', 'Thiết bị: ' + displayDeviceId);
     text('ad-connection', state.simulation ? 'MÔ PHỎNG — khóa tải thật' : state.online ? 'ONLINE' : 'OFFLINE / dữ liệu cũ');
     text('ad-last-seen', state.last_seen_ms ? new Date(state.last_seen_ms).toLocaleTimeString('vi-VN') : 'Chưa nhận heartbeat');
     text('ad-rssi-val', state.rssi ?? '—'); text('ad-ip-val', state.ip || '—');
@@ -314,8 +319,13 @@
       state.authenticated = p.ok === true;
       if (p.ok) {
         state.email = p.email || state.loginEmailAttempt || (el('ad-login-email') ? el('ad-login-email').value : '') || 'Tài khoản';
-        try { localStorage.setItem('aerodry_user_email', state.email); } catch (_) {}
+        state.deviceId = p.deviceId || 'esp32_01';
+        try {
+          localStorage.setItem('aerodry_user_email', state.email);
+          localStorage.setItem('aerodry_device_id', state.deviceId);
+        } catch (_) {}
         text('ad-user-name', state.email);
+        text('ad-device-badge', 'Thiết bị: ' + state.deviceId);
         window.adClearLoginError();
         window.adShowToast(p.message || 'Đăng nhập thành công!', 'success');
       } else {
@@ -359,8 +369,13 @@
       const savedEmail = localStorage.getItem('aerodry_user_email');
       if (savedEmail) {
         state.email = savedEmail;
-        if (el('ad-login-email')) el('ad-login-email').value = savedEmail;
+        if (el('ad-login-email') && !el('ad-login-email').value) el('ad-login-email').value = savedEmail;
         text('ad-user-name', savedEmail);
+      }
+      const savedDevice = localStorage.getItem('aerodry_device_id');
+      if (savedDevice) {
+        state.deviceId = savedDevice;
+        text('ad-device-badge', 'Thiết bị: ' + savedDevice);
       }
     } catch (_) {}
     theme();

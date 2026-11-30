@@ -63,11 +63,110 @@ class AuthService {
     return {};
   }
 
-  getRegisteredEmails() {
+  getAllUsers() {
     const local = this.getLocalConfig();
+    const usersMap = new Map();
+
+    // 1. Tài khoản đơn ở root của control.local.json (tương thích ngược)
+    if (local.email && local.passwordHash) {
+      usersMap.set(local.email.trim().toLowerCase(), {
+        email: local.email.trim(),
+        passwordHash: local.passwordHash.trim(),
+        deviceId: local.deviceId || process.env.DEVICE_ID || 'esp32_01',
+        fullName: local.fullName || 'Chủ sở hữu thiết bị',
+        role: local.role || 'owner'
+      });
+    }
+
+    // 2. Mảng users trong control.local.json (đa tài khoản & thiết bị)
+    if (Array.isArray(local.users)) {
+      for (const u of local.users) {
+        if (u && u.email && u.passwordHash) {
+          usersMap.set(u.email.trim().toLowerCase(), {
+            email: u.email.trim(),
+            passwordHash: u.passwordHash.trim(),
+            deviceId: u.deviceId || u.device_id || process.env.DEVICE_ID || 'esp32_01',
+            fullName: u.fullName || u.full_name || 'Khách hàng',
+            role: u.role || 'customer'
+          });
+        }
+      }
+    }
+
+    // 3. Tài khoản từ biến môi trường
+    if (process.env.AERODRY_CONTROL_EMAIL && process.env.AERODRY_CONTROL_PASSWORD_HASH) {
+      const envEmail = process.env.AERODRY_CONTROL_EMAIL.trim().toLowerCase();
+      usersMap.set(envEmail, {
+        email: process.env.AERODRY_CONTROL_EMAIL.trim(),
+        passwordHash: process.env.AERODRY_CONTROL_PASSWORD_HASH.trim(),
+        deviceId: process.env.DEVICE_ID || 'esp32_01',
+        fullName: 'Admin Hệ thống',
+        role: 'admin'
+      });
+    }
+
+    return usersMap;
+  }
+
+  saveUser({ email, password, passwordHash, deviceId = 'esp32_01', fullName = 'Khách hàng', role = 'customer' }) {
+    if (!email || (!password && !passwordHash)) {
+      throw new Error('Email và mật khẩu là bắt buộc.');
+    }
+    const cleanEmail = email.trim().toLowerCase();
+    let hashToSave = passwordHash;
+    if (!hashToSave) {
+      const salt = crypto.randomBytes(16).toString('hex');
+      const hash = crypto.scryptSync(password, salt, 64).toString('hex');
+      hashToSave = `${salt}:${hash}`;
+    }
+
+    const local = this.getLocalConfig();
+    let users = Array.isArray(local.users) ? [...local.users] : [];
+
+    // Chuyển tài khoản đơn cũ vào danh sách nếu chưa có
+    if (local.email && local.passwordHash && !users.some(u => u.email.trim().toLowerCase() === local.email.trim().toLowerCase())) {
+      users.push({
+        email: local.email.trim(),
+        passwordHash: local.passwordHash.trim(),
+        deviceId: local.deviceId || 'esp32_01',
+        fullName: local.fullName || 'Chủ sở hữu ban đầu',
+        role: local.role || 'owner'
+      });
+    }
+
+    const existingIdx = users.findIndex(u => u.email.trim().toLowerCase() === cleanEmail);
+    const newEntry = {
+      email: email.trim(),
+      passwordHash: hashToSave,
+      deviceId,
+      fullName,
+      role,
+      updatedAt: Date.now()
+    };
+
+    if (existingIdx >= 0) {
+      users[existingIdx] = { ...users[existingIdx], ...newEntry };
+    } else {
+      users.push(newEntry);
+    }
+
+    const updatedConfig = {
+      email: email.trim(),
+      passwordHash: hashToSave,
+      deviceId,
+      users
+    };
+
+    fs.writeFileSync(this.localPath, JSON.stringify(updatedConfig, null, 4), 'utf8');
+    return newEntry;
+  }
+
+  getRegisteredEmails() {
+    const usersMap = this.getAllUsers();
     const emails = new Set(['admin@aerodry.vn', 'admin@aerodry.com']);
-    if (local.email) emails.add(local.email.trim().toLowerCase());
-    if (process.env.AERODRY_CONTROL_EMAIL) emails.add(process.env.AERODRY_CONTROL_EMAIL.trim().toLowerCase());
+    for (const email of usersMap.keys()) {
+      emails.add(email);
+    }
     return emails;
   }
 
@@ -82,17 +181,23 @@ class AuthService {
       return { ok: false, reason: 'EMAIL_NOT_FOUND', message: 'Tài khoản (email) không tồn tại trên hệ thống.' };
     }
 
-    const local = this.getLocalConfig();
-    const targetEmail = (process.env.AERODRY_CONTROL_EMAIL || local.email || '').trim().toLowerCase();
-    const targetHash = (process.env.AERODRY_CONTROL_PASSWORD_HASH || local.passwordHash || '').trim();
-
-    // 1. Kiểm tra hash scrypt trong control.local.json
-    if (targetEmail && cleanEmail === targetEmail && targetHash) {
-      const [salt, expected] = targetHash.split(':');
+    // 1. Kiểm tra tài khoản trong control.local.json / env
+    const usersMap = this.getAllUsers();
+    const userRecord = usersMap.get(cleanEmail);
+    if (userRecord && userRecord.passwordHash) {
+      const [salt, expected] = userRecord.passwordHash.split(':');
       if (salt && expected && /^[a-f0-9]{32}$/.test(salt) && /^[a-f0-9]{128}$/.test(expected)) {
         const check = crypto.scryptSync(password, salt, 64);
         if (crypto.timingSafeEqual(check, Buffer.from(expected, 'hex'))) {
-          return { ok: true, reason: 'OK', message: 'Đăng nhập thành công.' };
+          return {
+            ok: true,
+            reason: 'OK',
+            message: 'Đăng nhập thành công.',
+            email: userRecord.email,
+            deviceId: userRecord.deviceId,
+            fullName: userRecord.fullName,
+            role: userRecord.role
+          };
         }
       }
     }
@@ -100,7 +205,15 @@ class AuthService {
     // 2. Kiểm tra mật khẩu demo mặc định (tài khoản hệ thống)
     if (['admin@aerodry.vn', 'admin@aerodry.com'].includes(cleanEmail)) {
       if (password === 'AeroDry@2026' || password === 'AeroDry@2026!') {
-        return { ok: true, reason: 'OK', message: 'Đăng nhập thành công.' };
+        return {
+          ok: true,
+          reason: 'OK',
+          message: 'Đăng nhập thành công.',
+          email: cleanEmail,
+          deviceId: 'esp32_01',
+          fullName: 'Quản trị viên Demo',
+          role: 'admin'
+        };
       }
     }
 
@@ -239,13 +352,13 @@ class AuthService {
     const hash = crypto.scryptSync(newPassword, salt, 64).toString('hex');
     const passwordHash = `${salt}:${hash}`;
 
-    // Lưu vào control.local.json
+    // Lưu vào control.local.json (hỗ trợ lưu cả danh sách users)
     try {
-      const configData = {
+      this.saveUser({
         email: cleanEmail,
-        passwordHash
-      };
-      fs.writeFileSync(this.localPath, JSON.stringify(configData, null, 4), 'utf8');
+        passwordHash,
+        deviceId: stored.deviceId || process.env.DEVICE_ID || 'esp32_01'
+      });
       this.otpStore.delete(cleanEmail);
       console.log(`[AuthService] Đã cập nhật mật khẩu mới thành công cho ${cleanEmail} vào control.local.json`);
 

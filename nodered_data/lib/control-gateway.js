@@ -82,12 +82,26 @@ class ControlGateway {
     const reason = ok ? 'OK' : (typeof verifyResult === 'object' && verifyResult?.reason ? verifyResult.reason : 'INVALID_CREDENTIALS');
     const message = typeof verifyResult === 'object' && verifyResult?.message ? verifyResult.message : (ok ? 'Đăng nhập thành công.' : 'Thông tin đăng nhập không chính xác.');
 
+    const deviceId = (typeof verifyResult === 'object' && verifyResult?.deviceId) ? verifyResult.deviceId : this.deviceId;
+    const fullName = (typeof verifyResult === 'object' && verifyResult?.fullName) ? verifyResult.fullName : undefined;
+
     this.sessions.delete(socket);
     if (ok) {
-      this.sessions.set(socket, { expires: now + this.sessionMs, simulation: false, email: p.email });
+      this.sessions.set(socket, { expires: now + this.sessionMs, simulation: false, email: p.email, deviceId, fullName });
       this.lastAuthenticatedEmail = p.email;
     }
-    return { socketid: socket, payload: { kind: 'auth', ok, reason, message, email: ok ? p.email : undefined } };
+    return {
+      socketid: socket,
+      payload: {
+        kind: 'auth',
+        ok,
+        reason,
+        message,
+        email: ok ? p.email : undefined,
+        deviceId: ok ? deviceId : undefined,
+        fullName: ok ? fullName : undefined
+      }
+    };
   }
 
   heartbeat(msg, now) {

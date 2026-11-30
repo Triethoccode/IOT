@@ -32,13 +32,20 @@ class NotificationService {
     this.firestoreService = firestoreService;
   }
 
-  getLocalUserEmail() {
+  getLocalUserEmail(deviceId) {
     try {
       const fs = require('fs');
       const path = require('path');
       const localPath = path.resolve(__dirname, '../../nodered_data/control.local.json');
       if (fs.existsSync(localPath)) {
         const data = JSON.parse(fs.readFileSync(localPath, 'utf8'));
+        if (Array.isArray(data.users) && data.users.length > 0) {
+          if (deviceId) {
+            const matched = data.users.find(u => (u.deviceId === deviceId || u.device_id === deviceId));
+            if (matched && matched.email) return matched.email.trim();
+          }
+          if (data.users[0]?.email) return data.users[0].email.trim();
+        }
         if (data && data.email && typeof data.email === 'string' && data.email.includes('@')) {
           return data.email.trim();
         }
@@ -118,7 +125,7 @@ class NotificationService {
       } catch (_) {}
     }
     if (!targetEmails || targetEmails.length === 0) {
-      const localEmail = this.getLocalUserEmail();
+      const localEmail = this.getLocalUserEmail(deviceId);
       if (localEmail) {
         targetEmails = [localEmail];
       } else if (this.config.smtp.recipientEmail) {
