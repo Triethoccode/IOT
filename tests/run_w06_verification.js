@@ -18,7 +18,7 @@ process.env.NODE_ENV = 'test';
  */
 
 const assert = require('assert');
-const { createAeroDryBackend } = require('../backend_cloud_notify/src/index');
+const { createAeroDryBackend } = require('../nodered_data/lib/services/index');
 
 // ============================================================================
 // MÔ PHỎNG CHÍNH XÁC LOGIC FIRMWARE ESP32 (sensors.h + drying_tracker.h + state_machine.h)

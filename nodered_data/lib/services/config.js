@@ -1,10 +1,11 @@
 /**
  * Cấu hình trung tâm cho phần Backend của Phong (W18, W19-Phong, W21)
  */
+const path = require('path');
 try {
-  require('dotenv').config();
+  require('dotenv').config({ path: path.resolve(__dirname, '../../../.env') });
 } catch (_) {
-  // Cho phép chạy độc lập kể cả khi chưa cài gói dotenv
+  try { require('dotenv').config(); } catch (_) {}
 }
 
 module.exports = {

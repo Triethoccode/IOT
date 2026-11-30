@@ -1,11 +1,11 @@
 {
   "indexes": [
     {
-      "collectionGroup": "sensor_samples",
+      "collectionGroup": "telemetry",
       "queryScope": "COLLECTION",
       "fields": [
         { "fieldPath": "device_id", "order": "ASCENDING" },
-        { "fieldPath": "timestamp_ms", "order": "ASCENDING" }
+        { "fieldPath": "updated_at_ms", "order": "ASCENDING" }
       ]
     },
     {
@@ -13,7 +13,7 @@
       "queryScope": "COLLECTION",
       "fields": [
         { "fieldPath": "device_id", "order": "ASCENDING" },
-        { "fieldPath": "end_epoch", "order": "DESCENDING" }
+        { "fieldPath": "timestamp_ms", "order": "ASCENDING" }
       ]
     },
     {
@@ -21,7 +21,7 @@
       "queryScope": "COLLECTION",
       "fields": [
         { "fieldPath": "device_id", "order": "ASCENDING" },
-        { "fieldPath": "timestamp_ms", "order": "DESCENDING" }
+        { "fieldPath": "timestamp_ms", "order": "ASCENDING" }
       ]
     }
   ],

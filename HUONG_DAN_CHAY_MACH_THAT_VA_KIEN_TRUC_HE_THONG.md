@@ -36,8 +36,8 @@ Một hệ thống IoT công nghiệp thực tế **bắt buộc phải chia tá
   * **Bảo mật & Phân quyền (Auth & Session):** Quản lý đăng nhập, mã hóa mật khẩu Scrypt, cấp phát token phiên làm việc, phân biệt tài khoản Admin và Khách hàng.
   * **Chống lệnh rác / Chống tấn công lặp lại (Replay Attack):** Khi bạn bấm nút trên Web, Node-RED tạo ra một gói lệnh có mã ID duy nhất (`cmd_id`), thời gian sống (`ttl = 5 giây`), và yêu cầu thiết bị gửi lại ACK xác nhận. Nếu mạng chập chờn gửi chậm sau 10 giây, lệnh sẽ bị hủy để sào không tự ý thò ra thụt vào bất thường.
 
-### 3. Tầng 3: Backend Cloud & Notification Services (Tầng Lưu Trữ & Cảnh Báo)
-* **Vị trí file:** `backend_cloud_notify/src/` (chạy song song và được Node-RED gọi thông qua `global.get("aeroDryBackend")`).
+### 3. Tầng 3: Backend Cloud & Notification Services (Đã thống nhất nằm trong `nodered_data/lib/services/`)
+* **Vị trí file:** `nodered_data/lib/services/` (được Node-RED nạp trực tiếp qua `settings.js` bằng `global.get("aeroDryBackend")`).
 * **Nhiệm vụ:**
   * **Lưu trữ dữ liệu dài hạn:** Lưu vào Google Cloud Firestore (`telemetry`, `drying_sessions`, `events`, `users`, `devices`) để xem lại biểu đồ lịch sử 24h và đối soát dữ liệu ngay cả khi tắt máy tính.
   * **Thông báo khẩn cấp:** Gửi Email SMTP về Gmail của bạn và gửi thông báo đẩy rung chuông điện thoại (PushSafer) khi sào gặp mưa hoặc độ ẩm cao kéo dài.

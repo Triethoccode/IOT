@@ -171,7 +171,7 @@ test('Provisioning & Multi-user: cấp phát tài khoản khách hàng, gán Dev
   assert.equal(verifyB.fullName, 'Chị Mai');
 
   // 5. Kiểm tra định tuyến email cảnh báo của NotificationService
-  const { NotificationService } = require('../backend_cloud_notify/src/notificationService');
+  const { NotificationService } = require('../nodered_data/lib/services/notificationService');
   const notify = new NotificationService();
   // Trỏ tạm file cấu hình cho notification
   const originalReadFileSync = fs.readFileSync;

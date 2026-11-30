@@ -41,6 +41,8 @@ class FirestoreService {
         path.resolve(__dirname, '../serviceAccountKey.json'),
         path.resolve(__dirname, '../../serviceAccountKey.json'),
         path.resolve(__dirname, '../../nodered_data/firebase_key.json'),
+        path.resolve(__dirname, '../../firebase_key.json'),
+        path.resolve('nodered_data/firebase_key.json'),
         path.resolve('serviceAccountKey.json'),
         path.resolve('backend_cloud_notify/serviceAccountKey.json'),
       ];

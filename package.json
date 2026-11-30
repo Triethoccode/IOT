@@ -8,7 +8,7 @@
     "build:flows": "node scripts/build-control-flow.js",
     "configure:control": "powershell -NoProfile -File scripts/configure-control.ps1",
     "provision": "node scripts/provision-customer.js",
-    "cloud-worker": "node backend_cloud_notify/src/index.js"
+    "cloud-worker": "node nodered_data/lib/services/index.js"
   },
   "dependencies": {
     "dotenv": "^18.0.10",

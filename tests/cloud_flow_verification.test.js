@@ -4,7 +4,7 @@ const { test, describe, it } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
-const { createAeroDryBackend } = require('../backend_cloud_notify/src/index');
+const { createAeroDryBackend } = require('../nodered_data/lib/services/index');
 
 describe('W18, W19, W21 - Cloud Flow Node-RED & Backend Verification', () => {
   const flows = JSON.parse(fs.readFileSync(path.resolve(__dirname, '../nodered_data/flows.json'), 'utf8'));

@@ -17,6 +17,8 @@ nodered_data/control.local.json
 *.pdf
 *.exe
 nodered_data/firebase_key.json
+nodered_data/serviceAccountKey.json
+nodered_data/*key*.json
 nodered_data/*.backup
 nodered_data/.flows.json.backup
 cloudflared.exe

@@ -177,7 +177,7 @@ async function main() {
 
   // Lưu vào Cloud Firestore nếu có cấu hình
   try {
-    const { FirestoreService } = require('../backend_cloud_notify/src/firestoreService');
+    const { FirestoreService } = require('../nodered_data/lib/services/firestoreService');
     const firestore = new FirestoreService();
     await firestore.setUserProfile(email.replace(/[@.]/g, '_'), {
       email,
