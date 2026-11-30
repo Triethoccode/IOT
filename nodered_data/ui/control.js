@@ -35,6 +35,10 @@
     return 'Thông tin không chính xác hoặc máy chủ không phản hồi. Vui lòng thử lại.';
   }
 
+  window.adClearLoginError = function() {
+    if (el('ad-login-error')) el('ad-login-error').style.display = 'none';
+  };
+
   window.adShowToast = function(message, type = 'info') {
     text('ad-toast-msg', message);
     const toast = el('ad-toast');
@@ -80,21 +84,32 @@
     const email = (el('ad-login-email')?.value || '').trim();
     const password = el('ad-login-password')?.value || '';
     if (!email || !password) {
-      window.adShowToast('Vui lòng nhập đầy đủ email và mật khẩu.', 'error');
+      const errMsg = 'Vui lòng nhập đầy đủ email và mật khẩu.';
+      if (el('ad-login-error')) {
+        el('ad-login-error').style.display = 'flex';
+        text('ad-login-error-text', errMsg);
+      }
+      window.adShowToast(errMsg, 'error');
       return;
     }
+    window.adClearLoginError();
+    const btn = el('ad-btn-login-submit');
+    if (btn) { btn.disabled = true; btn.style.opacity = '0.7'; }
     send('login_action', { action: 'LOGIN', email, password });
     el('ad-login-password').value = '';
+    setTimeout(() => { if (btn) { btn.disabled = false; btn.style.opacity = '1'; } }, 3000);
   };
 
   window.adLogout = () => {
     state.authenticated = false;
+    window.adClearLoginError();
     render();
     send('login_action', { action: 'LOGOUT' });
   };
 
   /* Quên mật khẩu & Đặt lại mật khẩu */
   window.adShowForgotPassword = function(show) {
+    window.adClearLoginError();
     const loginCard = el('ad-login-card');
     const forgotCard = el('ad-forgot-card');
     if (loginCard) loginCard.style.display = show ? 'none' : 'block';
@@ -284,12 +299,20 @@
     if (!msg?.payload || typeof msg.payload !== 'object') return;
     const p = msg.payload;
     if (p.kind === 'auth') {
+      const btn = el('ad-btn-login-submit');
+      if (btn) { btn.disabled = false; btn.style.opacity = '1'; }
       state.authenticated = p.ok === true;
       if (p.ok) {
+        window.adClearLoginError();
         window.adShowToast(p.message || 'Đăng nhập thành công!', 'success');
       } else {
         state.simulation = false;
-        window.adShowToast(getFriendlyAuthMessage(p.reason, p.message), 'error');
+        const errMsg = getFriendlyAuthMessage(p.reason, p.message);
+        if (el('ad-login-error')) {
+          el('ad-login-error').style.display = 'flex';
+          text('ad-login-error-text', errMsg);
+        }
+        window.adShowToast(errMsg, 'error');
       }
     } else if (p.kind === 'simulation') {
       state.simulation = p.enabled;
