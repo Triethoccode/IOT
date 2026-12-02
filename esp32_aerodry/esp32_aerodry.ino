@@ -25,7 +25,8 @@ AeroDryMqttContract g_contract;
 WiFiClient g_wifiClient;
 PubSubClient g_mqtt(g_wifiClient);
 Servo g_servo;
-LiquidCrystal_I2C g_lcd(LCD_I2C_ADDR, 16, 2);
+LiquidCrystal_I2C* g_lcd = nullptr;
+uint8_t g_lcd_addr = LCD_I2C_ADDR;
 char g_boot_id[24];
 std::atomic<uint32_t> g_connection_id{0};
 struct TxPacket { char topic[80]; char payload[3072]; uint32_t queued_ms; bool retained; };
@@ -193,8 +194,28 @@ void pollPhysicalButtons(uint32_t now,uint32_t epoch,bool synced) {
   if (isButtonPressedEdge(g_buttons[1],now)) g_fsm.commandRetractRod(now,epoch,synced,REASON_MANUAL_BTN,s);
   if (isButtonPressedEdge(g_buttons[2],now)) g_fsm.commandResetCounter(now,epoch,synced,s);
 }
+uint8_t detectLcdAddress() {
+  uint8_t detected = 0;
+  uint8_t foundCount = 0;
+  Serial.printf("[I2C] Scanning SDA=GPIO%d, SCL=GPIO%d...\n", PIN_I2C_SDA, PIN_I2C_SCL);
+  for (uint8_t addr = 0x08; addr <= 0x77; ++addr) {
+    Wire.beginTransmission(addr);
+    if (Wire.endTransmission() == 0) {
+      Serial.printf("[I2C] Found device at 0x%02X\n", addr);
+      if (addr == 0x27 || addr == 0x3F || !detected) detected = addr;
+      ++foundCount;
+    }
+  }
+  if (!foundCount) {
+    Serial.println("[I2C] No I2C device found! Check VCC(5V)/GND/SDA(21)/SCL(22).");
+    return LCD_I2C_ADDR;
+  }
+  Serial.printf("[I2C] Using LCD address: 0x%02X\n", detected);
+  return detected;
+}
 void printLcdLine(uint8_t row,const char* text) {
-  char padded[17]; snprintf(padded,sizeof(padded),"%-16.16s",text); g_lcd.setCursor(0,row); g_lcd.print(padded);
+  if (!g_lcd) return;
+  char padded[17]; snprintf(padded,sizeof(padded),"%-16.16s",text); g_lcd->setCursor(0,row); g_lcd->print(padded);
 }
 void updateLocalLcd(uint32_t now) {
   if ((uint32_t)(now-g_last_lcd_ms)<LCD_PAGE_SWITCH_MS) return;
@@ -214,7 +235,10 @@ void setup() {
   pinMode(PIN_LED_LIGHT,OUTPUT); digitalWrite(PIN_LED_LIGHT,LOW);
   for (const auto& b:g_buttons) pinMode(b.pin,INPUT_PULLUP);
   g_servo.setPeriodHertz(50); g_servo.attach(PIN_SERVO,500,2400); g_servo.write(SERVO_ANGLE_RETRACTED);
-  Wire.begin(PIN_I2C_SDA,PIN_I2C_SCL); Wire.setTimeOut(20); g_lcd.init(); g_lcd.backlight();
+  Wire.begin(PIN_I2C_SDA,PIN_I2C_SCL); Wire.setTimeOut(20);
+  g_lcd_addr = detectLcdAddress();
+  g_lcd = new LiquidCrystal_I2C(g_lcd_addr, 16, 2);
+  g_lcd->init(); g_lcd->backlight();
   printLcdLine(0,"AeroDry G21"); printLcdLine(1,"Khoi dong...");
   g_sensors.begin(); g_sensors.update(millis());
   g_tracker.setSessionCallback(onSessionEventGenerated); g_fsm.setAlertCallback(onAlertEventGenerated);

@@ -60,9 +60,14 @@ public:
     analogReadResolution(12); // ESP32 ADC 12-bit (0..4095)
   }
 
-  // Hiệu chỉnh mốc khô / ướt thực tế của tấm cảm biến mưa (W03)
+  // Hiệu chỉnh mốc khô / ướt thực tế của cảm biến mưa / mực nước (W03)
   void setRainCalibration(uint16_t adc_dry, uint16_t adc_wet) {
-    if (adc_dry > adc_wet + 100) {
+    if (RAIN_WET_HIGHER_ADC) {
+      if (adc_wet > adc_dry + 100) {
+        _rain_adc_dry = adc_dry;
+        _rain_adc_wet = adc_wet;
+      }
+    } else if (adc_dry > adc_wet + 100) {
       _rain_adc_dry = adc_dry;
       _rain_adc_wet = adc_wet;
     }
@@ -157,13 +162,26 @@ public:
 
     // 1. Quy đổi mức ướt tương đối 0..100% theo 2 mốc hiệu chỉnh RAIN_ADC_DRY và RAIN_ADC_WET
     int32_t wet_pct = 0;
-    if (rain_adc >= _rain_adc_dry) {
-      wet_pct = 0;
-    } else if (rain_adc <= _rain_adc_wet) {
-      wet_pct = 100;
+    if (RAIN_WET_HIGHER_ADC) {
+      // Cảm biến mực nước đỏ có sọc: Khô = ADC thấp (<= _rain_adc_dry), Ướt = ADC cao (>= _rain_adc_wet)
+      if (rain_adc <= _rain_adc_dry) {
+        wet_pct = 0;
+      } else if (rain_adc >= _rain_adc_wet) {
+        wet_pct = 100;
+      } else {
+        wet_pct = (int32_t)(rain_adc - _rain_adc_dry) * 100L /
+                  (int32_t)(_rain_adc_wet - _rain_adc_dry);
+      }
     } else {
-      wet_pct = (int32_t)(_rain_adc_dry - rain_adc) * 100L /
-                (int32_t)(_rain_adc_dry - _rain_adc_wet);
+      // Tấm cảm biến mưa MH-RD truyền thống: Khô = ADC cao, Ướt = ADC thấp
+      if (rain_adc >= _rain_adc_dry) {
+        wet_pct = 0;
+      } else if (rain_adc <= _rain_adc_wet) {
+        wet_pct = 100;
+      } else {
+        wet_pct = (int32_t)(_rain_adc_dry - rain_adc) * 100L /
+                  (int32_t)(_rain_adc_dry - _rain_adc_wet);
+      }
     }
     _snap.wet_percent = (uint8_t)constrain(wet_pct, 0, 100);
 

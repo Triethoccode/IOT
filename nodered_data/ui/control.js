@@ -121,6 +121,7 @@
     state.extended_at = null;
     state.retracted_at = null;
     fanTimerSeconds = 0;
+    hwQueue.length = 0;
     if (el('ad-fan-timer-banner')) el('ad-fan-timer-banner').style.display = 'none';
     if (el('ad-rain-banner')) el('ad-rain-banner').style.display = 'none';
     if (el('ad-humidity-dialog')) el('ad-humidity-dialog').style.display = 'none';
@@ -256,6 +257,22 @@
     }
   };
 
+  const hwQueue = [];
+
+  function flushHwQueue() {
+    if (!state.authenticated || !state.online || state.pending || !hwQueue.length) return;
+    const next = hwQueue.shift();
+    state.pending = true;
+    text('ad-command-status', 'Đang gửi — chờ thiết bị tiếp nhận');
+    send('device_command', next);
+  }
+
+  function enqueueHardwareCommand(action, params = {}, confirmed = false) {
+    if (!state.authenticated || !state.online) return;
+    hwQueue.push({ action, params, confirmed });
+    flushHwQueue();
+  }
+
   function command(action, params = {}, confirmed = false) {
     if (state.simulation) {
       if (action === 'SET_ROD') {
@@ -310,6 +327,9 @@
       } else if (action === 'SET_DEMO_CONFIG') {
         state.demo_fast_dry = params.demo_fast_dry;
         window.adShowToast(state.demo_fast_dry ? 'Demo: Chờ khô 10 giây' : 'Chuẩn: Chờ khô 180 giây', 'info');
+      }
+      if (state.authenticated && state.online) {
+        enqueueHardwareCommand(action, params, confirmed);
       }
       if (typeof fetch === 'function') {
         try {
@@ -473,6 +493,13 @@
         state.light_active = true;
         state.light_mode = 'AUTO';
       }
+      if (state.authenticated && state.online) {
+        enqueueHardwareCommand('SET_ROD', { target: 'RETRACTED' });
+        enqueueHardwareCommand('SET_FAN', { state: 'ON' });
+        if (state.control_mode === 'AUTO') {
+          enqueueHardwareCommand('SET_LIGHT', { mode: 'MANUAL', state: 'ON' });
+        }
+      }
       if (el('ad-rain-banner')) el('ad-rain-banner').style.display = 'block';
       text('ad-rain-banner-text', '⛈️ [DEMO] Phát hiện trời mưa (' + values[2] + '%)! Đã tự động thu sào vào mái hiên và bật quạt sấy.');
       window.adShowToast('⛈️ Phát hiện trời mưa! Đã tự thu sào và đang gửi Email cảnh báo...', 'error');
@@ -497,6 +524,9 @@
       if (state.control_mode === 'AUTO') {
         state.light_active = true;
         state.light_mode = 'AUTO';
+        if (state.authenticated && state.online) {
+          enqueueHardwareCommand('SET_LIGHT', { mode: 'MANUAL', state: 'ON' });
+        }
       }
       window.adShowToast(state.fan_active
         ? '🌫️ Độ ẩm cao kéo dài (88%)! Quạt sấy đối lưu đang hoạt động.'
@@ -534,6 +564,11 @@
         state.fan_active = false;
         state.light_active = false;
         state.light_mode = 'AUTO';
+        if (state.authenticated && state.online) {
+          enqueueHardwareCommand('SET_FAN', { state: 'OFF' });
+          enqueueHardwareCommand('SET_ROD', { target: 'EXTENDED' });
+          enqueueHardwareCommand('SET_LIGHT', { mode: 'MANUAL', state: 'OFF' });
+        }
       }
       window.adShowToast('☀️ Trời nắng ráo! Sào mở ra ngoài trời đón nắng, tắt đèn và quạt.', 'success');
     }
@@ -901,7 +936,7 @@
       }
       if (el('ad-admin-badge')) el('ad-admin-badge').style.display = 'none';
     }
-    text('ad-connection', state.simulation ? 'MÔ PHỎNG — khóa tải thật' : state.online ? 'ONLINE' : 'OFFLINE / dữ liệu cũ');
+    text('ad-connection', state.simulation ? (state.online ? 'MÔ PHỎNG — đồng bộ mạch thật' : 'MÔ PHỎNG — Offline') : state.online ? 'ONLINE' : 'OFFLINE / dữ liệu cũ');
     text('ad-last-seen', state.last_seen_ms ? new Date(state.last_seen_ms).toLocaleTimeString('vi-VN') : 'Chưa nhận heartbeat');
     text('ad-rssi-val', state.rssi ?? '—'); text('ad-ip-val', state.ip || '—');
     text('ad-temp-val', state.temperature == null ? '—' : Number(state.temperature).toFixed(1)+'°C');
@@ -942,7 +977,7 @@
     text('ad-fast-dry-label', state.demo_fast_dry ? 'Demo: chờ khô 10 giây' : 'Chuẩn: chờ khô 180 giây');
     for (const [id, on] of [['ad-sw-auto',state.control_mode==='AUTO'],['ad-sw-sim',state.simulation],['ad-sw-fan',state.fan_active],['ad-sw-light',state.light_active]]) el(id)?.classList.toggle('on',on);
     el('ad-fan-icon')?.classList.toggle('spin',state.fan_active);
-    const locked = !state.authenticated || (!state.online && !state.simulation) || state.pending;
+    const locked = !state.authenticated || (!state.online && !state.simulation) || (!state.simulation && state.pending);
     root.querySelectorAll('[data-device-control]').forEach(e => {
       e.disabled = locked; e.setAttribute('aria-disabled',String(locked)); e.style.pointerEvents = locked ? 'none' : ''; e.style.opacity = locked ? '0.45' : '';
     });
@@ -1045,17 +1080,19 @@
       }
     } else if (p.kind === 'simulation') {
       if (p.device_id && state.deviceId && p.device_id !== state.deviceId) return;
-      state.simulation = p.enabled;
-      state.temperature = state.humidity = state.rain_percent = state.rack_state = null;
-      state.drying_seconds = 0;
-      state.fan_active = false;
-      fanTimerSeconds = 0;
-      if (el('ad-fan-timer-banner')) el('ad-fan-timer-banner').style.display = 'none';
+      if (state.simulation !== p.enabled) {
+        state.simulation = p.enabled;
+        state.temperature = state.humidity = state.rain_percent = state.rack_state = null;
+        state.drying_seconds = 0;
+        state.fan_active = false;
+        fanTimerSeconds = 0;
+        if (el('ad-fan-timer-banner')) el('ad-fan-timer-banner').style.display = 'none';
+      }
     } else if (p.kind === 'connection') {
       if (p.device_id && state.deviceId && p.device_id !== state.deviceId) return;
       lastConnectionAt = Date.now();
       Object.assign(state, { online: p.online, last_seen_ms: p.last_seen_ms, rssi: p.rssi, ip: p.ip });
-      if (!p.online) state.pending = false;
+      if (!p.online) { state.pending = false; hwQueue.length = 0; }
     } else if (p.kind === 'command_result') {
       if (p.device_id && state.deviceId && p.device_id !== state.deviceId) return;
       state.pending = p.status === 'PENDING';
@@ -1065,7 +1102,7 @@
         window.adShowToast('Phiên làm việc đã hết hạn. Vui lòng đăng nhập lại.', 'error');
       }
       text('ad-command-status', p.status === 'PENDING' ? 'Đang gửi — chờ phản hồi' : p.status === 'ACCEPTED' ? 'Thiết bị đã tiếp nhận lệnh' : p.status+': '+p.reason);
-      if (p.status === 'ACCEPTED' && p.resulting_state) {
+      if (p.status === 'ACCEPTED' && p.resulting_state && (!state.simulation || hwQueue.length === 0)) {
         const a = p.resulting_state;
         Object.assign(state, { rack_state: a.rod_state==='EXTENDED' ? 1 : 0, fan_active: a.fan_state==='ON',
           light_active: a.light_state==='ON', light_mode: a.light_mode, control_mode: a.control_mode,
@@ -1075,6 +1112,7 @@
           if (el('ad-fan-timer-banner')) el('ad-fan-timer-banner').style.display = 'none';
         }
       }
+      if (!state.pending) flushHwQueue();
     } else if ('temperature' in p && Boolean(p.is_simulation) === state.simulation) {
       if (p.device_id && state.deviceId && p.device_id !== state.deviceId) return;
       Object.assign(state,p);

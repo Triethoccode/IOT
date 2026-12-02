@@ -34,11 +34,16 @@ test('UI waits for server authentication and device ACK; clicking never invents 
   assert.equal(u.get('ad-rack-badge').textContent,'Dưới hiên');
   u.receive({kind:'connection',online:false}); assert.equal(u.controls[0].disabled,true);
 });
-test('reset cancellation sends nothing and simulation cannot emit a device command',()=>{
+test('reset cancellation sends nothing and simulation forwards hardware commands when device is online',()=>{
   const u=ui(); u.receive({kind:'auth',ok:true});u.receive({kind:'connection',online:true});
   u.context.window.adControlRack('RESET_TIMER'); assert.equal(u.sent.length,0);
-  u.receive({kind:'simulation',enabled:true});u.context.window.adToggleFan(); assert.equal(u.sent.length,0);
-  u.context.window.adSimulateWeather('SHOWER'); assert.equal(u.sent.at(-1).topic,'aerodry/g21/sim/esp32_01/telemetry');
+  u.receive({kind:'simulation',enabled:true});u.context.window.adToggleFan();
+  assert.equal(u.sent.at(-1).topic,'device_command');
+  assert.equal(u.sent.at(-1).payload.action,'SET_FAN');
+  u.receive({kind:'command_result',status:'ACCEPTED',reason:'OK'});
+  u.context.window.adSimulateWeather('SHOWER');
+  assert.equal(u.sent.at(-1).topic,'aerodry/g21/sim/esp32_01/telemetry');
+  assert.ok(u.sent.some(m=>m.topic==='device_command'&&m.payload.action==='SET_ROD'));
 });
 test('multi-device and logout reset actuator states so esp32_01 fan does not bleed into esp32_02',()=>{
   const u=ui();

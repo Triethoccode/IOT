@@ -55,10 +55,12 @@
 // 4. NGƯỠNG CẢM BIẾN & THUẬT TOÁN NGƯỠNG TRỄ - HYSTERESIS (Bảng 3.1 - W02, W03)
 // ============================================================================
 
-// --- 4.1. Hiệu chỉnh ADC Cảm biến mưa (12-bit: 0..4095) ---
-// Tấm cảm biến mưa: Khô hoàn toàn ADC cao (~4095), Ướt hoàn toàn ADC thấp (~500..1200)
-#define RAIN_ADC_DRY_DEFAULT        4095
-#define RAIN_ADC_WET_DEFAULT        500
+// --- 4.1. Hiệu chỉnh ADC Cảm biến mưa / Cảm biến mực nước đỏ (12-bit: 0..4095) ---
+// Cảm biến mực nước màu đỏ có sọc (Water Level Sensor): Khô ADC thấp (~0..100), Ướt ADC tăng cao (~1500..2500+)
+// Nếu dùng lại tấm cảm biến mưa xanh MH-RD thì đổi RAIN_WET_HIGHER_ADC thành false, DRY = 4095, WET = 500
+#define RAIN_WET_HIGHER_ADC         true
+#define RAIN_ADC_DRY_DEFAULT        100
+#define RAIN_ADC_WET_DEFAULT        2000
 
 // Các ngưỡng phần trăm mức ướt (Bảng 3.1):
 #define WET_THRESHOLD_RETRACT_PCT   30    // >= 30%: Phát hiện ướt -> Thu sào & phát cảnh báo

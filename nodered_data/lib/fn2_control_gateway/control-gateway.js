@@ -292,7 +292,7 @@ class ControlGateway {
     const deny = reason => ({ feedback: this.result('REJECTED', reason, msg.socketid) });
     const session = this.sessions.get(msg.socketid);
     if (!session || now >= session.expires) return deny('UNAUTHENTICATED');
-    if (session.simulation || msg.payload?.is_simulation === true || msg.topic?.includes('/sim/')) return deny('SIMULATION_ISOLATED');
+    if (msg.payload?.is_simulation === true || msg.topic?.includes('/sim/')) return deny('SIMULATION_ISOLATED');
     if (!this.connection(now).online) return deny('DEVICE_OFFLINE');
     if (this.pending) return deny('COMMAND_PENDING');
     let command;

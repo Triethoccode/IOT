@@ -75,9 +75,10 @@ test('device reboot / broker reconnect invalidates in-flight command',()=>{
   const g=setup(); command(g); heartbeat(g,now+2,{connection_id:2});
   assert.equal(g.tick(now+2)[0].payload.status,'TIMEOUT');
 });
-test('simulation is per-session, cannot publish a real command or write history',()=>{
+test('simulation is per-session, isolates sim telemetry from history, and forwards authenticated hardware commands',()=>{
   const g=setup(); routeMessage(g,{topic:'simulation_mode',socketid:'A',payload:true},now);
-  assert.equal(command(g).feedback.payload.reason,'SIMULATION_ISOLATED');
+  assert.ok(command(g).mqtt);
+  assert.equal(command(g,{payload:{action:'SET_FAN',params:{state:'ON'},is_simulation:true}}).feedback.payload.reason,'SIMULATION_ISOLATED');
   const out=routeMessage(g,{topic:'aerodry/g21/sim/esp32_01/telemetry',socketid:'A',payload:{temp:30,hum:60}},now);
   assert.equal(out[0],null); assert.equal(out[3].payload.is_simulation,true); assert.equal(out[3].socketid,'A');
 });
