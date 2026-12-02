@@ -29,6 +29,7 @@ module.exports = {
       devices: 'devices',
       telemetry: 'telemetry',
       sensorSamples: 'telemetry',
+      batches: 'batches',
       dryingSessions: 'drying_sessions',
       events: 'events',
     },

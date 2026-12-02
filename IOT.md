@@ -316,7 +316,7 @@ Function 1 trả về một mảng gồm đúng 13 phần tử `return [out1, ou
   return msg;
   ```
 - **Xử lý bên trong Gateway:** Nhận sự kiện mạng từ Broker. Nếu mạng internet của máy tính chạy Node-RED bị rớt, Gateway sẽ gán ngay `device.online = false`, khóa toàn bộ các nút bấm trên giao diện Web để tránh người dùng thao tác trong vô vọng.
-
+- Khi node MQTT kết nối tới máy chủ HiveMQ Cloud (broker.hivemq.com), nó sẽ trải qua 4 trạng thái thể hiện qua màu sắc và chữ: Vì vậy node này sinh ra để theo dõi trạng thái kết nối để gateway có thể xử lý cho phù hợp.
 ---
 
 ### 2. Các Node Nút bấm & Công tắc Điều khiển từ Giao diện Web (UI Triggers)
