@@ -74,11 +74,11 @@
 // Vùng chuyển tiếp độ ẩm: 82% <= humidity < 85% -> Giữ trạng thái hiện có, không đếm chờ khô
 
 // --- 4.3. Hiệu chỉnh ADC Cảm biến ánh sáng LDR & Khoảng trễ sáng/tối ---
-// Khi trời tối LDR raw > 2600 (tương ứng độ sáng <= 25%) -> Chuyển sang TRỜI TỐI
-// Khi đang tối, LDR raw phải giảm xuống < 2200 (độ sáng >= 35%) -> Mới chuyển sang TRỜI SÁNG
+// Hiệu chỉnh theo module quang trở thực tế: Sáng ~200..500, Che kín tối ~2300+
+// Độ sáng <= 25% -> Chuyển sang TRỜI TỐI; khi đang tối tăng >= 35% -> Chuyển sang TRỜI SÁNG
 #define LDR_DARK_HIGHER_ADC         true
-#define LDR_ADC_MIN                 100
-#define LDR_ADC_MAX                 3900
+#define LDR_ADC_MIN                 200
+#define LDR_ADC_MAX                 2300
 #define LIGHT_DARK_ENTER_PCT        25
 #define LIGHT_BRIGHT_EXIT_PCT       35
 

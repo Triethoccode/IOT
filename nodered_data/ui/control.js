@@ -1,7 +1,7 @@
 /* Embedded into ui_stitch_webapp by scripts/build-control-flow.js. */
 (function(scope) {
   const state = { online: false, authenticated: false, email: null, deviceId: 'esp32_01', pending: false, simulation: false,
-    temperature: null, humidity: null, rain_percent: null, drying_seconds: 0,
+    temperature: null, humidity: null, rain_percent: null, light_percent: null, is_dark: null, drying_seconds: 0,
     rack_state: null, fan_active: false, light_active: false, control_mode: 'AUTO', light_mode: 'AUTO' };
   const root = document.getElementById('aerodry-stitch-app');
   if (root && root.parentElement !== document.body) document.body.appendChild(root);
@@ -108,6 +108,8 @@
     state.temperature = null;
     state.humidity = null;
     state.rain_percent = null;
+    state.light_percent = null;
+    state.is_dark = null;
     state.drying_seconds = 0;
     state.rack_state = null;
     state.fan_active = false;
@@ -121,6 +123,7 @@
     state.extended_at = null;
     state.retracted_at = null;
     fanTimerSeconds = 0;
+    simDark = false;
     hwQueue.length = 0;
     if (el('ad-fan-timer-banner')) el('ad-fan-timer-banner').style.display = 'none';
     if (el('ad-rain-banner')) el('ad-rain-banner').style.display = 'none';
@@ -308,19 +311,34 @@
         }
       } else if (action === 'SET_MODE') {
         state.control_mode = params.mode;
+        state.light_mode = params.mode;
         if (state.control_mode === 'AUTO') {
-          state.light_mode = 'AUTO';
-          if (state.weather_type === 'NANG_RAO' || (state.humidity != null && state.humidity < 70 && !state.rain_percent)) {
-            state.light_active = false;
-            state.rack_state = 1;
-          } else {
+          if (state.is_dark === true || state.weather_type === 'BAN_DEM') {
             state.light_active = true;
-            if (state.rain_percent >= 30 || state.weather_type === 'DO_AM_CAO' || state.weather_type === 'MUA_RAO_LON') {
-              state.rack_state = 0;
+            state.rack_state = 0;
+            if (state.authenticated && state.online) {
+              enqueueHardwareCommand('SET_ROD', { target: 'RETRACTED' });
+              enqueueHardwareCommand('SET_LIGHT', { mode: 'MANUAL', state: 'ON' });
+            }
+          } else if (state.weather_type === 'NANG_RAO' || (state.humidity != null && state.humidity < 70 && !state.rain_percent)) {
+            state.fan_active = false;
+            state.rack_state = 1;
+            state.light_active = false;
+            if (state.authenticated && state.online) {
+              enqueueHardwareCommand('SET_FAN', { state: 'OFF' });
+              enqueueHardwareCommand('SET_ROD', { target: 'EXTENDED' });
+              enqueueHardwareCommand('SET_LIGHT', { mode: 'MANUAL', state: 'OFF' });
+            }
+          } else if (state.rain_percent >= 30 || state.weather_type === 'DO_AM_CAO' || state.weather_type === 'MUA_RAO_LON') {
+            state.rack_state = 0;
+            state.light_active = true;
+            if (state.authenticated && state.online) {
+              enqueueHardwareCommand('SET_ROD', { target: 'RETRACTED' });
+              enqueueHardwareCommand('SET_LIGHT', { mode: 'MANUAL', state: 'ON' });
             }
           }
         }
-        window.adShowToast('Chế độ: Đã chuyển sang ' + (state.control_mode === 'AUTO' ? 'Tự động (theo thời tiết)' : 'Thủ công'), 'info');
+        window.adShowToast('Chế độ: Đã chuyển sang ' + (state.control_mode === 'AUTO' ? 'Tự động (theo thời tiết & ánh sáng)' : 'Thủ công'), 'info');
       } else if (action === 'RESET_COUNTER') {
         state.drying_seconds = 0;
         window.adShowToast('Đã bắt đầu mẻ phơi mới (Bộ đếm về 00:00:00)', 'success');
@@ -328,7 +346,7 @@
         state.demo_fast_dry = params.demo_fast_dry;
         window.adShowToast(state.demo_fast_dry ? 'Demo: Chờ khô 10 giây' : 'Chuẩn: Chờ khô 180 giây', 'info');
       }
-      if (state.authenticated && state.online) {
+      if (state.authenticated && state.online && action !== 'SET_MODE') {
         enqueueHardwareCommand(action, params, confirmed);
       }
       if (typeof fetch === 'function') {
@@ -388,11 +406,22 @@
   };
   window.adToggleLight = () => command('SET_LIGHT', { mode: 'MANUAL', state: state.light_active ? 'OFF' : 'ON' });
   window.adSetLightAuto = () => command('SET_LIGHT', { mode: 'AUTO' });
-  window.adToggleAutoMode = () => command('SET_MODE', { mode: state.control_mode === 'AUTO' ? 'MANUAL' : 'AUTO' });
+  window.adToggleAutoMode = () => {
+    const nextMode = state.control_mode === 'AUTO' ? 'MANUAL' : 'AUTO';
+    command('SET_MODE', { mode: nextMode });
+    if (!state.simulation && state.authenticated && state.online) {
+      if (nextMode === 'AUTO') {
+        enqueueHardwareCommand('SET_LIGHT', { mode: 'AUTO' });
+      } else {
+        enqueueHardwareCommand('SET_LIGHT', { mode: 'MANUAL', state: state.light_active ? 'ON' : 'OFF' });
+      }
+    }
+  };
   window.adToggleFastDry = () => command('SET_DEMO_CONFIG', { demo_fast_dry: !state.demo_fast_dry });
   window.adToggleSimMode = () => send('simulation_mode', !state.simulation);
   
   let selectedFanSeconds = 60;
+  let simDark = false;
 
   window.adSelectFanDuration = (sec, btn) => {
     selectedFanSeconds = sec;
@@ -487,22 +516,29 @@
     state.weather_type = values[3];
 
     if (type === 'HEAVY_RAIN' || type === 'SHOWER') {
-      state.rack_state = 0;
-      state.fan_active = true;
-      if (state.control_mode === 'AUTO') {
+      simDark = true;
+      state.is_dark = true;
+      state.light_percent = type === 'HEAVY_RAIN' ? 15 : 22;
+      if (el('ad-sim-daynight-label')) text('ad-sim-daynight-label', 'Trời sáng');
+      if (el('ad-sim-daynight-icon')) text('ad-sim-daynight-icon', 'light_mode');
+      const isAuto = state.control_mode === 'AUTO';
+      if (isAuto) {
+        state.rack_state = 0;
+        state.fan_active = true;
         state.light_active = true;
-        state.light_mode = 'AUTO';
-      }
-      if (state.authenticated && state.online) {
-        enqueueHardwareCommand('SET_ROD', { target: 'RETRACTED' });
-        enqueueHardwareCommand('SET_FAN', { state: 'ON' });
-        if (state.control_mode === 'AUTO') {
+        if (state.authenticated && state.online) {
+          enqueueHardwareCommand('SET_ROD', { target: 'RETRACTED' });
+          enqueueHardwareCommand('SET_FAN', { state: 'ON' });
           enqueueHardwareCommand('SET_LIGHT', { mode: 'MANUAL', state: 'ON' });
         }
       }
       if (el('ad-rain-banner')) el('ad-rain-banner').style.display = 'block';
-      text('ad-rain-banner-text', '⛈️ [DEMO] Phát hiện trời mưa (' + values[2] + '%)! Đã tự động thu sào vào mái hiên và bật quạt sấy.');
-      window.adShowToast('⛈️ Phát hiện trời mưa! Đã tự thu sào và đang gửi Email cảnh báo...', 'error');
+      text('ad-rain-banner-text', isAuto
+        ? '⛈️ [DEMO] Phát hiện trời mưa (' + values[2] + '%)! Đã tự động thu sào vào mái hiên và bật quạt sấy.'
+        : '⚠️ [DEMO] Phát hiện trời mưa (' + values[2] + '%)! Đang ở chế độ Thủ công — vui lòng chủ động thu sào.');
+      window.adShowToast(isAuto
+        ? '⛈️ Phát hiện trời mưa! Đã tự thu sào và đang gửi Email cảnh báo...'
+        : '⚠️ Trời đang mưa nhưng sào ở chế độ Thủ công! Đang gửi cảnh báo...', 'error');
 
       try {
         fetch('/api/alert/demo', {
@@ -510,7 +546,10 @@
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             device_id: state.deviceId || 'esp32_01',
-            message_vi: 'Phát hiện trời mưa lớn (Demo Web)! Đã tự động thu sào vào mái hiên và bật quạt sấy đối lưu.',
+            event_code: isAuto ? 'AUTO_RAIN_RETRACT' : 'MANUAL_RAIN_WARNING',
+            message_vi: isAuto
+              ? 'Phát hiện trời mưa lớn (Demo Web)! Đã tự động thu sào vào mái hiên và bật quạt sấy đối lưu.'
+              : 'Cảnh báo trời mưa khi đang ở chế độ Thủ công (Demo Web)! Vui lòng chủ động thu sào.',
             rain_pct: values[2],
             temp: values[0],
             hum: values[1]
@@ -520,17 +559,26 @@
         }).catch(() => {});
       } catch (_) {}
     } else if (type === 'HUMIDITY') {
+      simDark = false;
+      state.is_dark = false;
+      state.light_percent = 42;
+      if (el('ad-sim-daynight-label')) text('ad-sim-daynight-label', 'Trời tối');
+      if (el('ad-sim-daynight-icon')) text('ad-sim-daynight-icon', 'dark_mode');
+      const isAuto = state.control_mode === 'AUTO';
       if (el('ad-rain-banner')) el('ad-rain-banner').style.display = 'none';
-      if (state.control_mode === 'AUTO') {
+      if (isAuto) {
+        state.rack_state = 0;
         state.light_active = true;
-        state.light_mode = 'AUTO';
         if (state.authenticated && state.online) {
+          enqueueHardwareCommand('SET_ROD', { target: 'RETRACTED' });
           enqueueHardwareCommand('SET_LIGHT', { mode: 'MANUAL', state: 'ON' });
         }
       }
       window.adShowToast(state.fan_active
         ? '🌫️ Độ ẩm cao kéo dài (88%)! Quạt sấy đối lưu đang hoạt động.'
-        : '🌫️ Độ ẩm cao kéo dài (88%)! Đang gửi Email cảnh báo...', 'info');
+        : isAuto
+          ? '🌫️ Độ ẩm cao (88%)! Đã tự động thu sào và gửi Email cảnh báo...'
+          : '🌫️ Độ ẩm cao kéo dài (88%)! Đang gửi Email cảnh báo...', 'info');
 
       try {
         fetch('/api/alert/demo', {
@@ -558,19 +606,26 @@
         el('ad-humidity-dialog').style.display = 'none';
       }
     } else if (type === 'SUNNY') {
+      simDark = false;
+      state.is_dark = false;
+      state.light_percent = 95;
+      if (el('ad-sim-daynight-label')) text('ad-sim-daynight-label', 'Trời tối');
+      if (el('ad-sim-daynight-icon')) text('ad-sim-daynight-icon', 'dark_mode');
+      const isAuto = state.control_mode === 'AUTO';
       if (el('ad-rain-banner')) el('ad-rain-banner').style.display = 'none';
-      if (state.control_mode === 'AUTO') {
+      if (isAuto) {
         state.rack_state = 1;
         state.fan_active = false;
         state.light_active = false;
-        state.light_mode = 'AUTO';
         if (state.authenticated && state.online) {
           enqueueHardwareCommand('SET_FAN', { state: 'OFF' });
           enqueueHardwareCommand('SET_ROD', { target: 'EXTENDED' });
           enqueueHardwareCommand('SET_LIGHT', { mode: 'MANUAL', state: 'OFF' });
         }
       }
-      window.adShowToast('☀️ Trời nắng ráo! Sào mở ra ngoài trời đón nắng, tắt đèn và quạt.', 'success');
+      window.adShowToast(isAuto
+        ? '☀️ Trời nắng ráo! Tự động tắt quạt và mở sào đón nắng.'
+        : '☀️ Trời nắng ráo! Đang ở chế độ Thủ công — giữ nguyên vị trí sào.', 'success');
     }
 
     const currentDevice = state.deviceId || 'esp32_01';
@@ -579,8 +634,81 @@
       temp: values[0],
       hum: values[1],
       rain_pct: values[2],
+      light_percent: state.light_percent,
+      is_dark: state.is_dark,
       weather_type: values[3],
       rack_state: state.rack_state ?? 1,
+      drying_sec: state.drying_seconds || 0,
+      mode: state.control_mode
+    });
+    render();
+  };
+
+  window.adSimulateDayNight = () => {
+    if (!state.simulation) {
+      state.simulation = true;
+      send('simulation_mode', true);
+    }
+    simDark = !simDark;
+    state.is_dark = simDark;
+    state.light_percent = simDark ? 10 : 85;
+    if (el('ad-sim-daynight-label')) text('ad-sim-daynight-label', simDark ? 'Trời sáng' : 'Trời tối');
+    if (el('ad-sim-daynight-icon')) text('ad-sim-daynight-icon', simDark ? 'light_mode' : 'dark_mode');
+
+    const isAuto = state.control_mode === 'AUTO';
+    if (state.temperature == null) state.temperature = simDark ? 25.0 : 31.0;
+    if (state.humidity == null) state.humidity = simDark ? 76 : 60;
+    if (state.rain_percent == null) state.rain_percent = 0;
+
+    if (simDark) {
+      state.weather_type = 'BAN_DEM';
+      if (isAuto) {
+        state.light_active = true;
+        state.rack_state = 0;
+        if (state.authenticated && state.online) {
+          enqueueHardwareCommand('SET_ROD', { target: 'RETRACTED' });
+          enqueueHardwareCommand('SET_LIGHT', { mode: 'MANUAL', state: 'ON' });
+        }
+      }
+      window.adShowToast(
+        '🌙 [DEMO] Trời tối (10% sáng)!'
+        + (isAuto ? ' Tự động BẬT đèn & thu sào.' : ' Đang ở chế độ Thủ công — giữ nguyên đèn và sào.'),
+        'info'
+      );
+    } else {
+      const isDry = (state.rain_percent || 0) < 15 && (state.humidity || 0) < 82;
+      state.weather_type = isDry ? 'NANG_RAO' : (state.weather_type === 'BAN_DEM' ? 'NANG_RAO' : state.weather_type);
+      if (isAuto) {
+        state.light_active = false;
+        if (state.authenticated && state.online) {
+          enqueueHardwareCommand('SET_LIGHT', { mode: 'MANUAL', state: 'OFF' });
+        }
+        if (isDry) {
+          state.fan_active = false;
+          state.rack_state = 1;
+          if (state.authenticated && state.online) {
+            enqueueHardwareCommand('SET_FAN', { state: 'OFF' });
+            enqueueHardwareCommand('SET_ROD', { target: 'EXTENDED' });
+          }
+        }
+      }
+      window.adShowToast(
+        '☀️ [DEMO] Trời sáng (85% sáng)!'
+        + (isAuto ? (' Tự động TẮT đèn' + (isDry ? ' & mở sào.' : '.')) : ' Đang ở chế độ Thủ công — giữ nguyên đèn và sào.'),
+        'success'
+      );
+    }
+
+    const currentDevice = state.deviceId || 'esp32_01';
+    send('aerodry/g21/sim/' + currentDevice + '/telemetry', {
+      device_id: currentDevice,
+      temp: state.temperature,
+      hum: state.humidity,
+      rain_pct: state.rain_percent,
+      light_percent: state.light_percent,
+      is_dark: state.is_dark,
+      weather_type: state.weather_type,
+      rack_state: state.rack_state ?? 0,
       drying_sec: state.drying_seconds || 0,
       mode: state.control_mode
     });
@@ -943,6 +1071,28 @@
     text('ad-hum-val', state.humidity == null ? '—' : state.humidity+'%');
     text('ad-rain-val', state.rain_percent == null ? '—' : state.rain_percent+'% · '+(state.rain_percent<15 ? 'Khô' : state.rain_percent<50 ? 'Đang ướt' : 'Ướt nhiều'));
     if (el('ad-rain-bar')) el('ad-rain-bar').style.width = (state.rain_percent || 0)+'%';
+    const lightBadge = el('ad-light-status-badge');
+    if (lightBadge) {
+      const pctText = state.light_percent != null ? ' · ' + state.light_percent + '%' : '';
+      if (state.is_dark === true) {
+        text('ad-light-status-badge', '🌙 Trời tối' + pctText);
+        lightBadge.style.backgroundColor = 'rgba(99, 102, 241, 0.16)';
+        lightBadge.style.color = '#6366f1';
+        lightBadge.style.borderColor = '#6366f1';
+        lightBadge.style.fontWeight = '700';
+      } else if (state.is_dark === false || state.light_percent != null) {
+        text('ad-light-status-badge', '☀️ Trời sáng' + pctText);
+        lightBadge.style.backgroundColor = 'rgba(245, 158, 11, 0.15)';
+        lightBadge.style.color = '#f59e0b';
+        lightBadge.style.borderColor = '#f59e0b';
+        lightBadge.style.fontWeight = '700';
+      } else {
+        text('ad-light-status-badge', 'Chưa có dữ liệu');
+        lightBadge.style.backgroundColor = 'var(--bg-well)';
+        lightBadge.style.color = 'var(--text-muted)';
+        lightBadge.style.borderColor = 'var(--border)';
+      }
+    }
     for (const [id, value, max, length] of [['ad-rssi-arc',state.rssi == null ? null : state.rssi+100,70,251.3],['ad-temp-arc',state.temperature,50,188.5],['ad-hum-arc',state.humidity,100,188.5]]) {
       if (el(id)) el(id).setAttribute('stroke-dashoffset', length * (1 - Math.max(0, Math.min(1, (value || 0)/max))));
     }
@@ -973,7 +1123,7 @@
     text('ad-auto-label', state.control_mode === 'AUTO' ? 'Tự động' : 'Thủ công');
     text('ad-sim-label', state.simulation ? 'Đang bật' : 'Đang tắt');
     text('ad-fan-label', state.fan_active ? 'Đang bật' : 'Đang tắt');
-    text('ad-light-label', state.light_active ? 'Đang bật' : 'Đang tắt');
+    text('ad-light-label', (state.light_active ? 'Đang bật' : 'Đang tắt') + ' · ' + (state.light_mode === 'AUTO' ? 'Tự động' : 'Thủ công'));
     text('ad-fast-dry-label', state.demo_fast_dry ? 'Demo: chờ khô 10 giây' : 'Chuẩn: chờ khô 180 giây');
     for (const [id, on] of [['ad-sw-auto',state.control_mode==='AUTO'],['ad-sw-sim',state.simulation],['ad-sw-fan',state.fan_active],['ad-sw-light',state.light_active]]) el(id)?.classList.toggle('on',on);
     el('ad-fan-icon')?.classList.toggle('spin',state.fan_active);
@@ -1081,12 +1231,19 @@
     } else if (p.kind === 'simulation') {
       if (p.device_id && state.deviceId && p.device_id !== state.deviceId) return;
       if (state.simulation !== p.enabled) {
+        const exitingSim = state.simulation && !p.enabled;
         state.simulation = p.enabled;
-        state.temperature = state.humidity = state.rain_percent = state.rack_state = null;
+        state.temperature = state.humidity = state.rain_percent = state.light_percent = state.is_dark = state.rack_state = null;
         state.drying_seconds = 0;
         state.fan_active = false;
         fanTimerSeconds = 0;
+        simDark = false;
         if (el('ad-fan-timer-banner')) el('ad-fan-timer-banner').style.display = 'none';
+        if (exitingSim && state.authenticated && state.online) {
+          const mode = state.control_mode || 'AUTO';
+          enqueueHardwareCommand('SET_MODE', { mode });
+          enqueueHardwareCommand('SET_LIGHT', mode === 'AUTO' ? { mode: 'AUTO' } : { mode: 'MANUAL', state: state.light_active ? 'ON' : 'OFF' });
+        }
       }
     } else if (p.kind === 'connection') {
       if (p.device_id && state.deviceId && p.device_id !== state.deviceId) return;
@@ -1102,7 +1259,7 @@
         window.adShowToast('Phiên làm việc đã hết hạn. Vui lòng đăng nhập lại.', 'error');
       }
       text('ad-command-status', p.status === 'PENDING' ? 'Đang gửi — chờ phản hồi' : p.status === 'ACCEPTED' ? 'Thiết bị đã tiếp nhận lệnh' : p.status+': '+p.reason);
-      if (p.status === 'ACCEPTED' && p.resulting_state && (!state.simulation || hwQueue.length === 0)) {
+      if (p.status === 'ACCEPTED' && p.resulting_state && !state.simulation) {
         const a = p.resulting_state;
         Object.assign(state, { rack_state: a.rod_state==='EXTENDED' ? 1 : 0, fan_active: a.fan_state==='ON',
           light_active: a.light_state==='ON', light_mode: a.light_mode, control_mode: a.control_mode,
