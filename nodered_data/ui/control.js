@@ -1,13 +1,14 @@
 /* Embedded into ui_stitch_webapp by scripts/build-control-flow.js. */
 (function(scope) {
   const state = { online: false, authenticated: false, email: null, deviceId: 'esp32_01', activeView: 'dashboard', pending: false, simulation: false,
-    temperature: null, humidity: null, rain_percent: null, light_percent: null, is_dark: null, drying_seconds: 0,
+    temperature: null, humidity: null, rain_percent: null, light_percent: null, is_dark: null, dht_valid: null, drying_seconds: 0,
+    batch_id: null, batch_seq: 1, session_id: 0, session_name: null,
     rack_state: null, fan_active: false, light_active: false, control_mode: 'AUTO', light_mode: 'AUTO' };
   const root = document.getElementById('aerodry-stitch-app');
   if (root && root.parentElement !== document.body) document.body.appendChild(root);
   const el = id => document.getElementById(id);
   const text = (id, value) => { if (el(id)) el(id).textContent = value; };
-  let toastTimer, lastConnectionAt = 0, otpCountdownTimer = null, fanTimerSeconds = 0;
+  let toastTimer, lastConnectionAt = 0, otpCountdownTimer = null, fanTimerSeconds = 0, pendingConfirmAction = null;
 
   const AUTH_MESSAGES = {
     'OK': 'Đăng nhập thành công!',
@@ -115,7 +116,12 @@
     state.rain_percent = null;
     state.light_percent = null;
     state.is_dark = null;
+    state.dht_valid = null;
     state.drying_seconds = 0;
+    state.batch_id = null;
+    state.batch_seq = 1;
+    state.session_id = 0;
+    state.session_name = null;
     state.rack_state = null;
     state.fan_active = false;
     state.light_active = false;
@@ -133,6 +139,8 @@
     if (el('ad-fan-timer-banner')) el('ad-fan-timer-banner').style.display = 'none';
     if (el('ad-rain-banner')) el('ad-rain-banner').style.display = 'none';
     if (el('ad-humidity-dialog')) el('ad-humidity-dialog').style.display = 'none';
+    if (el('ad-confirm-dialog')) el('ad-confirm-dialog').style.display = 'none';
+    pendingConfirmAction = null;
   }
 
   window.adLogout = () => {
@@ -285,7 +293,14 @@
   function command(action, params = {}, confirmed = false) {
     if (state.simulation) {
       if (action === 'SET_ROD') {
+        const prevRack = state.rack_state;
         state.rack_state = params.target === 'EXTENDED' ? 1 : 0;
+        if (state.rack_state === 1 && prevRack !== 1) {
+          state.session_id = (Number(state.session_id) || 0) + 1;
+          state.extended_at = new Date().toLocaleTimeString('vi-VN');
+        } else if (state.rack_state === 0 && prevRack === 1) {
+          state.retracted_at = new Date().toLocaleTimeString('vi-VN');
+        }
         if (state.rack_state === 1 && state.fan_active) {
           state.fan_active = false;
           fanTimerSeconds = 0;
@@ -347,6 +362,10 @@
         window.adShowToast('Chế độ: Đã chuyển sang ' + (state.control_mode === 'AUTO' ? 'Tự động (theo thời tiết & ánh sáng)' : 'Thủ công'), 'info');
       } else if (action === 'RESET_COUNTER') {
         state.drying_seconds = 0;
+        state.batch_seq = (Number(state.batch_seq) || 1) + 1;
+        state.batch_id = 'BATCH_' + String(state.batch_seq).padStart(3, '0');
+        state.session_id = state.rack_state === 1 ? 1 : 0;
+        state.session_name = null;
         window.adShowToast('Đã bắt đầu mẻ phơi mới (Bộ đếm về 00:00:00)', 'success');
       } else if (action === 'SET_DEMO_CONFIG') {
         state.demo_fast_dry = params.demo_fast_dry;
@@ -383,19 +402,148 @@
     send('device_command', { action, params, confirmed });
   }
 
-  window.adControlRack = action => {
-    if (action === 'RESET_TIMER') { 
-      if (window.confirm('Bắt đầu mẻ đồ mới? Lịch sử mẻ cũ được giữ.')) command('RESET_COUNTER', {}, true); 
-    } else {
-      const target = action === 'EXTEND' ? 'EXTENDED' : 'RETRACTED';
-      if (target === 'EXTENDED' && (state.fan_active || fanTimerSeconds > 0)) {
-        fanTimerSeconds = 0;
-        if (el('ad-fan-timer-banner')) el('ad-fan-timer-banner').style.display = 'none';
-        if (state.simulation) state.fan_active = false;
-        command('SET_FAN', { state: 'OFF' });
-      }
-      command('SET_ROD', { target });
+  function getUnfavorableWeatherReasons() {
+    const reasons = [];
+    const rain = state.rain_percent != null ? Number(state.rain_percent) : null;
+    const hum = state.humidity != null ? Number(state.humidity) : null;
+    const light = state.light_percent != null ? Number(state.light_percent) : null;
+    const wt = state.weather_type || '';
+
+    if ((rain != null && rain >= 30) || wt === 'MUA_RAO_LON' || wt === 'MUA_BONG_MAY') {
+      reasons.push('Trời đang mưa' + (rain != null ? ' (mức ướt ' + rain + '%)' : ''));
+    } else if (rain != null && rain >= 15) {
+      reasons.push('Cảm biến mưa đang báo ướt (' + rain + '%)');
     }
+
+    if ((hum != null && hum >= 85) || wt === 'DO_AM_CAO') {
+      reasons.push('Độ ẩm không khí cao' + (hum != null ? ' (' + hum + '%)' : ''));
+    }
+
+    if (state.is_dark === true || wt === 'BAN_DEM' || (light != null && light <= 25)) {
+      reasons.push('Trời đang tối / ban đêm' + (light != null ? ' (ánh sáng ' + light + '%)' : ''));
+    }
+
+    if (state.dht_valid === false) {
+      reasons.push('Cảm biến nhiệt độ/độ ẩm (DHT11) đang báo lỗi');
+    }
+    return reasons;
+  }
+
+  window.adCloseConfirmDialog = () => {
+    pendingConfirmAction = null;
+    if (el('ad-confirm-dialog')) el('ad-confirm-dialog').style.display = 'none';
+  };
+
+  window.adConfirmAction = () => {
+    const fn = pendingConfirmAction;
+    window.adCloseConfirmDialog();
+    if (typeof fn === 'function') fn();
+  };
+
+  function openConfirmDialog({ tone = 'warning', icon = 'warning', title = 'Xác nhận thao tác', subtitle = 'Hệ thống điều khiển AeroDry IoT', message = '', reasons = [], note = '', confirmLabel = 'Xác nhận', onConfirm = null }) {
+    pendingConfirmAction = onConfirm;
+    const palette = tone === 'danger'
+      ? { accent: '#e11d48', headerBg: 'rgba(225, 29, 72, 0.10)', boxBg: 'rgba(225, 29, 72, 0.08)', boxBorder: 'rgba(225, 29, 72, 0.25)' }
+      : tone === 'info'
+        ? { accent: '#0284c7', headerBg: 'rgba(2, 132, 199, 0.10)', boxBg: 'rgba(2, 132, 199, 0.08)', boxBorder: 'rgba(2, 132, 199, 0.25)' }
+        : { accent: '#f59e0b', headerBg: 'rgba(245, 158, 11, 0.10)', boxBg: 'rgba(245, 158, 11, 0.09)', boxBorder: 'rgba(245, 158, 11, 0.28)' };
+
+    text('ad-confirm-icon', icon);
+    text('ad-confirm-title', title);
+    text('ad-confirm-subtitle', subtitle);
+    text('ad-confirm-message', message);
+    text('ad-confirm-ok-btn', confirmLabel);
+
+    const headerEl = el('ad-confirm-header');
+    if (headerEl && headerEl.style) headerEl.style.background = palette.headerBg;
+    const iconWrap = el('ad-confirm-icon-wrap');
+    if (iconWrap && iconWrap.style) iconWrap.style.background = palette.accent;
+    const okBtn = el('ad-confirm-ok-btn');
+    if (okBtn && okBtn.style) okBtn.style.background = palette.accent;
+
+    const reasonsEl = el('ad-confirm-reasons');
+    if (reasonsEl) {
+      if (reasons && reasons.length > 0) {
+        reasonsEl.style.display = 'block';
+        reasonsEl.style.background = palette.boxBg;
+        reasonsEl.style.borderColor = palette.boxBorder;
+        reasonsEl.textContent = reasons.map(r => '• ' + r).join('\n');
+      } else {
+        reasonsEl.style.display = 'none';
+        reasonsEl.textContent = '';
+      }
+    }
+
+    const noteEl = el('ad-confirm-note');
+    if (noteEl) {
+      if (note) {
+        noteEl.style.display = 'block';
+        noteEl.textContent = note;
+      } else {
+        noteEl.style.display = 'none';
+        noteEl.textContent = '';
+      }
+    }
+
+    if (el('ad-confirm-dialog')) el('ad-confirm-dialog').style.display = 'flex';
+  }
+
+  function executeRackMove(action) {
+    const target = action === 'EXTEND' ? 'EXTENDED' : 'RETRACTED';
+    const fanWasActive = state.fan_active || fanTimerSeconds > 0;
+    if (target === 'EXTENDED' && fanWasActive) {
+      fanTimerSeconds = 0;
+      if (el('ad-fan-timer-banner')) el('ad-fan-timer-banner').style.display = 'none';
+      if (state.simulation) state.fan_active = false;
+      command('SET_FAN', { state: 'OFF' });
+      if (!state.simulation) {
+        enqueueHardwareCommand('SET_ROD', { target });
+        return;
+      }
+    }
+    command('SET_ROD', { target });
+  }
+
+  window.adControlRack = action => {
+    if (!state.simulation && (!state.authenticated || !state.online || state.pending)) {
+      window.adShowToast('Thiết bị chưa sẵn sàng hoặc đang chờ phản hồi', 'error');
+      return;
+    }
+    if (action === 'RESET_TIMER') {
+      openConfirmDialog({
+        tone: 'danger',
+        icon: 'restart_alt',
+        title: 'Xác nhận đặt lại bộ đếm',
+        subtitle: 'Bắt đầu mẻ phơi mới',
+        message: 'Bạn có chắc chắn muốn đặt lại bộ đếm thời gian phơi (hiện tại ' + formatHms(state.drying_seconds) + ') về 00:00:00 để bắt đầu mẻ đồ mới không?',
+        note: 'Lịch sử các mẻ phơi cũ vẫn được lưu lại trên hệ thống.',
+        confirmLabel: 'Đặt lại bộ đếm',
+        onConfirm: () => command('RESET_COUNTER', {}, true)
+      });
+      return;
+    }
+
+    if (action === 'EXTEND') {
+      const reasons = getUnfavorableWeatherReasons();
+      if (reasons.length > 0) {
+        openConfirmDialog({
+          tone: 'danger',
+          icon: 'warning',
+          title: 'Cảnh báo thời tiết không phù hợp',
+          subtitle: 'Xác nhận đẩy sào ra phơi ngoài trời',
+          message: 'Thời tiết hiện tại không phù hợp để phơi đồ ngoài trời. Bạn có chắc chắn muốn đẩy sào ra phơi không?',
+          reasons,
+          note: state.control_mode === 'AUTO'
+            ? 'Lưu ý: Hệ thống đang ở chế độ Tự động — thao tác này sẽ ghi đè điều khiển tự động.'
+            : 'Lưu ý: Quần áo có thể bị ướt hoặc ẩm mốc trong điều kiện thời tiết này.',
+          confirmLabel: 'Vẫn đẩy sào ra',
+          onConfirm: () => executeRackMove('EXTEND')
+        });
+        return;
+      }
+    }
+
+    executeRackMove(action);
   };
   window.adToggleFan = () => {
     if (!state.fan_active) {
@@ -467,6 +615,8 @@
 
   window.adCloseHumidityDialog = () => {
     if (el('ad-humidity-dialog')) el('ad-humidity-dialog').style.display = 'none';
+    if (el('ad-confirm-dialog')) el('ad-confirm-dialog').style.display = 'none';
+    pendingConfirmAction = null;
   };
 
   window.adConfirmFanTimer = () => {
@@ -1012,8 +1162,8 @@
   let tsCountdownSec = 15;
   let tsLoading = false;
   let tsTempHumChart = null;
-  let tsRainLightChart = null;
-  let tsDryingChart = null;
+  let tsRainChart = null;
+  let tsLightChart = null;
 
   function formatTsValue(val, unit) {
     if (val === null || val === undefined) return '—';
@@ -1024,13 +1174,13 @@
     if (typeof Chart !== 'function' || !thingspeakData) return;
     const feeds = Array.isArray(thingspeakData.feeds) ? thingspeakData.feeds : [];
     const hasFeeds = feeds.length > 0;
-    for (const emptyId of ['ad-ts-chart-temphum-empty', 'ad-ts-chart-rainlight-empty', 'ad-ts-chart-drying-empty']) {
+    for (const emptyId of ['ad-ts-chart-temphum-empty', 'ad-ts-chart-rain-empty', 'ad-ts-chart-light-empty']) {
       if (el(emptyId)) el(emptyId).style.display = hasFeeds ? 'none' : 'flex';
     }
     if (!hasFeeds) {
       if (tsTempHumChart) { tsTempHumChart.destroy(); tsTempHumChart = null; }
-      if (tsRainLightChart) { tsRainLightChart.destroy(); tsRainLightChart = null; }
-      if (tsDryingChart) { tsDryingChart.destroy(); tsDryingChart = null; }
+      if (tsRainChart) { tsRainChart.destroy(); tsRainChart = null; }
+      if (tsLightChart) { tsLightChart.destroy(); tsLightChart = null; }
       return;
     }
     const fields = (thingspeakData.channel && Array.isArray(thingspeakData.channel.fields)) ? thingspeakData.channel.fields : [];
@@ -1061,7 +1211,7 @@
           labels,
           datasets: [
             {
-              label: `Field 1: ${fieldLabel(0, 'Nhiệt độ (°C)')}`,
+              label: fieldLabel(0, 'Nhiệt độ (°C)'),
               data: feeds.map(f => f.field1),
               yAxisID: 'yTemp',
               borderColor: '#f97316',
@@ -1073,7 +1223,7 @@
               spanGaps: false
             },
             {
-              label: `Field 2: ${fieldLabel(1, 'Độ ẩm (%)')}`,
+              label: fieldLabel(1, 'Độ ẩm (%)'),
               data: feeds.map(f => f.field2),
               yAxisID: 'yHum',
               borderColor: '#0284c7',
@@ -1113,33 +1263,23 @@
       });
     }
 
-    // 2. Field 3 (Mức mưa) & Field 4 (Ánh sáng)
-    const c2 = el('ad-ts-chart-rainlight');
+    // 2. Mức mưa (%)
+    const c2 = el('ad-ts-chart-rain');
     if (c2 && typeof c2.getContext === 'function') {
-      if (tsRainLightChart) tsRainLightChart.destroy();
-      tsRainLightChart = new Chart(c2.getContext('2d'), {
+      if (tsRainChart) tsRainChart.destroy();
+      tsRainChart = new Chart(c2.getContext('2d'), {
         type: 'line',
         data: {
           labels,
           datasets: [
             {
-              label: `Field 3: ${fieldLabel(2, 'Mức mưa (%)')}`,
+              label: fieldLabel(2, 'Mức mưa (%)'),
               data: feeds.map(f => f.field3),
               borderColor: '#06b6d4',
               backgroundColor: 'rgba(6, 182, 212, 0.16)',
               borderWidth: 2.2,
               pointRadius: feeds.length > 50 ? 1.5 : 3,
-              tension: 0.25,
-              spanGaps: false,
-              fill: true
-            },
-            {
-              label: `Field 4: ${fieldLabel(3, 'Ánh sáng (%)')}`,
-              data: feeds.map(f => f.field4),
-              borderColor: '#f59e0b',
-              backgroundColor: 'rgba(245, 158, 11, 0.12)',
-              borderWidth: 2.2,
-              pointRadius: feeds.length > 50 ? 1.5 : 3,
+              pointHoverRadius: 5,
               tension: 0.25,
               spanGaps: false,
               fill: true
@@ -1157,29 +1297,30 @@
           },
           scales: {
             x: { ticks: { color: colors.text, maxTicksLimit: 10, font: { size: 11 } }, grid: { color: colors.grid } },
-            y: { min: 0, max: 100, ticks: { stepSize: 20, color: colors.text, font: { size: 11 }, callback: v => v + '%' }, grid: { color: colors.grid } }
+            y: { min: 0, max: 100, ticks: { stepSize: 20, color: '#06b6d4', font: { size: 11 }, callback: v => v + '%' }, grid: { color: colors.grid } }
           }
         }
       });
     }
 
-    // 3. Field 5 (Thời gian phơi)
-    const c3 = el('ad-ts-chart-drying');
+    // 3. Ánh sáng (%)
+    const c3 = el('ad-ts-chart-light');
     if (c3 && typeof c3.getContext === 'function') {
-      if (tsDryingChart) tsDryingChart.destroy();
-      tsDryingChart = new Chart(c3.getContext('2d'), {
+      if (tsLightChart) tsLightChart.destroy();
+      tsLightChart = new Chart(c3.getContext('2d'), {
         type: 'line',
         data: {
           labels,
           datasets: [
             {
-              label: `Field 5: ${fieldLabel(4, 'Thời gian phơi (phút)')}`,
-              data: feeds.map(f => f.field5),
-              borderColor: '#10b981',
-              backgroundColor: 'rgba(16, 185, 129, 0.16)',
-              borderWidth: 2.4,
+              label: fieldLabel(3, 'Ánh sáng (%)'),
+              data: feeds.map(f => f.field4),
+              borderColor: '#f59e0b',
+              backgroundColor: 'rgba(245, 158, 11, 0.14)',
+              borderWidth: 2.2,
               pointRadius: feeds.length > 50 ? 1.5 : 3,
-              tension: 0.2,
+              pointHoverRadius: 5,
+              tension: 0.25,
               spanGaps: false,
               fill: true
             }
@@ -1196,7 +1337,7 @@
           },
           scales: {
             x: { ticks: { color: colors.text, maxTicksLimit: 10, font: { size: 11 } }, grid: { color: colors.grid } },
-            y: { beginAtZero: true, ticks: { maxTicksLimit: 8, color: colors.text, font: { size: 11 }, callback: v => v + 'p' }, grid: { color: colors.grid } }
+            y: { min: 0, max: 100, ticks: { stepSize: 20, color: '#f59e0b', font: { size: 11 }, callback: v => v + '%' }, grid: { color: colors.grid } }
           }
         }
       });
@@ -1208,11 +1349,11 @@
     if (!grid || !thingspeakData || !Array.isArray(thingspeakData.chart_urls)) return;
     let html = '';
     for (const item of thingspeakData.chart_urls) {
+      if (item.index === 5 || item.field === 'field5') continue;
       html += `
         <div class="ad-well" style="display: flex; flex-direction: column; gap: 8px; padding: 12px;">
           <div style="display: flex; align-items: center; justify-content: space-between;">
-            <span style="font-size: 13px; font-weight: 700;">Field ${item.index}: ${item.title}</span>
-            <span class="mono" style="font-size: 11px; color: var(--text-muted);">${item.field}</span>
+            <span style="font-size: 13px; font-weight: 700;">${item.title}</span>
           </div>
           <iframe src="${item.iframe_url}" style="width: 100%; height: 260px; border: 1px solid var(--border); border-radius: 10px; background: #ffffff;" loading="lazy"></iframe>
         </div>
@@ -1308,7 +1449,6 @@
 
       const ch = data.channel || {};
       const latest = data.latest || null;
-      const fields = Array.isArray(ch.fields) ? ch.fields : [];
 
       text('ad-ts-status-badge', 'Live · 15s');
       text('ad-ts-channel-id', '#' + (ch.id ?? '—'));
@@ -1320,14 +1460,6 @@
 
       const openLink = el('ad-ts-open-channel');
       if (openLink && data.channel_url) openLink.href = data.channel_url;
-
-      const fieldUnits = ['°C', '%', '%', '%', 'phút'];
-      for (let i = 0; i < 5; i++) {
-        const meta = fields[i];
-        if (meta && meta.name) text(`ad-ts-f${i + 1}-name`, meta.name);
-        const val = latest ? latest[`field${i + 1}`] : null;
-        text(`ad-ts-f${i + 1}-val`, formatTsValue(val, fieldUnits[i]));
-      }
 
       if (el('ad-ts-empty-banner')) {
         el('ad-ts-empty-banner').style.display = (data.feed_count || 0) === 0 ? 'block' : 'none';
@@ -1791,6 +1923,23 @@
       }
     }
     text('ad-timer-clock', formatHms(state.drying_seconds));
+    const sessNum = Number(state.session_id) || 0;
+    const displaySessionName = state.session_name
+      ? state.session_name
+      : sessNum > 0
+        ? `Phiên phơi #${sessNum}${state.rack_state === 1 ? ' · Đang phơi' : ' · Tạm dừng'}`
+        : state.rack_state === 1
+          ? 'Phiên phơi #1 · Đang phơi'
+          : state.drying_seconds > 0
+            ? 'Phiên phơi #1 · Tạm dừng'
+            : 'Chưa bắt đầu phiên phơi';
+    text('ad-session-name', displaySessionName);
+    const batchMatch = typeof state.batch_id === 'string' ? state.batch_id.match(/_(\d+)$/) : null;
+    const displayBatchLabel = batchMatch
+      ? 'Mẻ #' + Number(batchMatch[1])
+      : (state.batch_id || ('Mẻ #' + (Number(state.batch_seq) || 1)));
+    text('ad-session-batch', displayBatchLabel);
+    if (el('ad-session-batch') && state.batch_id) el('ad-session-batch').setAttribute('title', state.batch_id);
     text('ad-ext-time', state.extended_at || '—'); text('ad-ret-time', state.retracted_at || '—');
     text('ad-auto-label', state.control_mode === 'AUTO' ? 'Tự động' : 'Thủ công');
     text('ad-sim-label', state.simulation ? 'Đang bật' : 'Đang tắt');
@@ -1818,6 +1967,9 @@
           control_mode: state.control_mode,
           light_mode: state.light_mode,
           drying_seconds: state.drying_seconds,
+          batch_id: state.batch_id,
+          batch_seq: state.batch_seq,
+          session_id: state.session_id,
           fan_timer_sec: fanTimerSeconds,
           saved_at_ms: Date.now()
         }));
@@ -1869,6 +2021,9 @@
             state.drying_seconds = baseSec;
           }
           if (src.demo_fast_dry !== undefined) state.demo_fast_dry = Boolean(src.demo_fast_dry);
+          if (src.batch_id) state.batch_id = src.batch_id;
+          if (src.batch_seq != null) state.batch_seq = Number(src.batch_seq) || 1;
+          if (src.session_id != null) state.session_id = Number(src.session_id) || 0;
           if (src.temperature != null) state.temperature = src.temperature;
           if (src.humidity != null) state.humidity = src.humidity;
           if (src.rain_percent != null) state.rain_percent = src.rain_percent;
@@ -1909,8 +2064,12 @@
       if (state.simulation !== p.enabled) {
         const exitingSim = state.simulation && !p.enabled;
         state.simulation = p.enabled;
-        state.temperature = state.humidity = state.rain_percent = state.light_percent = state.is_dark = state.rack_state = null;
+        state.temperature = state.humidity = state.rain_percent = state.light_percent = state.is_dark = state.dht_valid = state.weather_type = state.rack_state = null;
+        window.adCloseConfirmDialog();
         state.drying_seconds = 0;
+        state.batch_id = null;
+        state.session_id = 0;
+        state.session_name = null;
         state.fan_active = false;
         fanTimerSeconds = 0;
         simDark = false;
@@ -2044,8 +2203,8 @@
     if (dbTempHumChart) { dbTempHumChart.destroy(); dbTempHumChart = null; }
     if (dbSessionsChart) { dbSessionsChart.destroy(); dbSessionsChart = null; }
     if (tsTempHumChart) { tsTempHumChart.destroy(); tsTempHumChart = null; }
-    if (tsRainLightChart) { tsRainLightChart.destroy(); tsRainLightChart = null; }
-    if (tsDryingChart) { tsDryingChart.destroy(); tsDryingChart = null; }
+    if (tsRainChart) { tsRainChart.destroy(); tsRainChart = null; }
+    if (tsLightChart) { tsLightChart.destroy(); tsLightChart = null; }
     root?.remove();
   });
 })(scope);

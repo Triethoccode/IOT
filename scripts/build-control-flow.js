@@ -215,6 +215,25 @@ html = html
   .replace('>Thử nghiệm thời tiết</div>', '>Chế độ mô phỏng</div>')
   .replace('>Đẩy sào ra phơi</div>', '>Mở sào</div>')
   .replace('>Thu sào vào mái hiên</div>', '>Thu sào</div>');
+// 1d. Inject Session Name header at top of Digital Timer Card
+const sessionHeaderHtml = `<!-- AERODRY_SESSION_HEADER_START -->
+            <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px; padding-bottom: 10px; margin-bottom: 10px; border-bottom: 1px solid #1e293b;">
+              <span style="display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 700; color: #38bdf8 !important; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">
+                <span class="material-symbols-outlined" style="font-size: 16px; color: #38bdf8 !important; flex-shrink: 0;">dry_cleaning</span>
+                <span id="ad-session-name" style="color: #f8fafc !important; overflow: hidden; text-overflow: ellipsis;">Chưa bắt đầu phiên phơi</span>
+              </span>
+              <span id="ad-session-batch" class="mono" style="font-size: 11px; font-weight: 600; padding: 2px 8px; border-radius: 999px; background-color: rgba(56, 189, 248, 0.14) !important; color: #38bdf8 !important; border: 1px solid rgba(56, 189, 248, 0.3); white-space: nowrap; flex-shrink: 0;">Mẻ #1</span>
+            </div>
+            <!-- AERODRY_SESSION_HEADER_END -->`;
+if (html.includes('<!-- AERODRY_SESSION_HEADER_START -->')) {
+  html = html.replace(/<!-- AERODRY_SESSION_HEADER_START -->[\s\S]*?<!-- AERODRY_SESSION_HEADER_END -->/, sessionHeaderHtml);
+} else {
+  const timerCardAnchor = /(<!-- Digital Timer Card -->\s*<div[^>]*>\s*)/;
+  if (!timerCardAnchor.test(html)) {
+    throw new Error('Build aborted: could not locate Digital Timer Card in ui_stitch_webapp');
+  }
+  html = html.replace(timerCardAnchor, '$1' + sessionHeaderHtml + '\n            ');
+}
 // 2. Ensure Header Navigation buttons (chỉ hiện cho khách hàng, ẩn với Admin)
 const headerNavHtml = `<!-- AERODRY_HEADER_NAV_START -->
           <button type="button" id="ad-nav-dashboard" class="ad-btn-chip" onclick="window.adSwitchView('dashboard')" style="background-color: var(--accent-soft) !important; color: var(--accent) !important; border-color: var(--accent); font-weight: 700;">
@@ -249,8 +268,15 @@ if (html.includes('<!-- AERODRY_THINGSPEAK_VIEW_START -->')) {
 } else {
   html = html.replace('<!-- Humidity Prolonged Fan Offer Dialog -->', thingspeakViewHtml + '\n\n  <!-- Humidity Prolonged Fan Offer Dialog -->');
 }
+// 5. Inject reusable Action Confirmation Dialog (#ad-confirm-dialog)
+const confirmDialogHtml = fs.readFileSync(path.join(root, 'nodered_data/ui/confirm-dialog.html'), 'utf8').trim();
+if (html.includes('<!-- AERODRY_CONFIRM_DIALOG_START -->')) {
+  html = html.replace(/<!-- AERODRY_CONFIRM_DIALOG_START -->[\s\S]*?<!-- AERODRY_CONFIRM_DIALOG_END -->/, confirmDialogHtml);
+} else {
+  html = html.replace('<!-- Humidity Prolonged Fan Offer Dialog -->', confirmDialogHtml + '\n\n  <!-- Humidity Prolonged Fan Offer Dialog -->');
+}
 // Safety guard: verify original dashboard controls AND new chart sections are all intact in HTML
-for (const requiredId of ['id="ad-sw-fan"', 'id="ad-sw-light"', 'id="ad-sw-auto"', 'id="ad-temp-val"', 'id="ad-sim-panel"', 'id="ad-timer-clock"', 'id="ad-chart-db-temphum"', 'id="view-thingspeak"']) {
+for (const requiredId of ['id="ad-sw-fan"', 'id="ad-sw-light"', 'id="ad-sw-auto"', 'id="ad-temp-val"', 'id="ad-sim-panel"', 'id="ad-timer-clock"', 'id="ad-session-name"', 'id="ad-chart-db-temphum"', 'id="view-thingspeak"', 'id="ad-confirm-dialog"']) {
   if (!html.includes(requiredId)) {
     throw new Error(`Build aborted: missing required UI element ${requiredId}`);
   }

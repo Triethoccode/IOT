@@ -93,3 +93,57 @@ test('humidity dialog: suppressed when fan is already active, shown only when fa
   u.context.window.adSimulateWeather('HUMIDITY');
   assert.equal(u.get('ad-humidity-dialog').style.display, 'none');
 });
+
+test('confirmation dialog: required for EXTEND in rain/bad weather and always for RESET_TIMER, NOT for RETRACT during rain', () => {
+  const u = ui();
+  u.receive({ kind: 'auth', ok: true, deviceId: 'esp32_01' });
+  u.receive({ kind: 'connection', online: true, last_seen_ms: Date.now() });
+
+  // 1. Thời tiết nắng ráo bình thường -> Đẩy sào ra chạy ngay không cần hộp thoại, hiển thị tên phiên phơi
+  u.receive({ device_id: 'esp32_01', temperature: 32, humidity: 58, rain_percent: 0, light_percent: 85, is_dark: false, dht_valid: true, weather_type: 'NANG_RAO', rack_state: 1, batch_id: 'BATCH_LOCAL_00003', session_id: 2 });
+  assert.equal(u.get('ad-session-name').textContent, 'Phiên phơi #2 · Đang phơi');
+  assert.equal(u.get('ad-session-batch').textContent, 'Mẻ #3');
+  u.context.window.adControlRack('EXTEND');
+  assert.notEqual(u.get('ad-confirm-dialog').style.display, 'flex');
+  assert.equal(u.sent.at(-1).payload.action, 'SET_ROD');
+  assert.equal(u.sent.at(-1).payload.params.target, 'EXTENDED');
+  u.receive({ kind: 'command_result', status: 'ACCEPTED', reason: 'OK' });
+
+  // 2. Đặt lại bộ đếm -> LUÔN hiện hộp thoại xác nhận dù trời nắng
+  const beforeReset = u.sent.length;
+  u.context.window.adControlRack('RESET_TIMER');
+  assert.equal(u.get('ad-confirm-dialog').style.display, 'flex');
+  assert.equal(u.sent.length, beforeReset);
+  // Hủy bỏ -> không gửi lệnh
+  u.context.window.adCloseConfirmDialog();
+  assert.equal(u.get('ad-confirm-dialog').style.display, 'none');
+  assert.equal(u.sent.length, beforeReset);
+  // Mở lại và xác nhận -> gửi RESET_COUNTER
+  u.context.window.adControlRack('RESET_TIMER');
+  assert.equal(u.get('ad-confirm-dialog').style.display, 'flex');
+  u.context.window.adConfirmAction();
+  assert.equal(u.get('ad-confirm-dialog').style.display, 'none');
+  assert.equal(u.sent.at(-1).payload.action, 'RESET_COUNTER');
+  assert.equal(u.sent.at(-1).payload.confirmed, true);
+  u.receive({ kind: 'command_result', status: 'ACCEPTED', reason: 'OK' });
+
+  // 3. Khi trời đang mưa -> Đẩy sào ra PHẢI hiện hộp thoại xác nhận
+  u.receive({ device_id: 'esp32_01', temperature: 26, humidity: 90, rain_percent: 75, light_percent: 15, is_dark: true, dht_valid: true, weather_type: 'MUA_RAO_LON' });
+  const beforeRainExtend = u.sent.length;
+  u.context.window.adControlRack('EXTEND');
+  assert.equal(u.get('ad-confirm-dialog').style.display, 'flex');
+  assert.match(u.get('ad-confirm-reasons').textContent, /mưa/i);
+  assert.equal(u.sent.length, beforeRainExtend);
+  // Xác nhận đẩy sào ra
+  u.context.window.adConfirmAction();
+  assert.equal(u.get('ad-confirm-dialog').style.display, 'none');
+  assert.equal(u.sent.at(-1).payload.action, 'SET_ROD');
+  assert.equal(u.sent.at(-1).payload.params.target, 'EXTENDED');
+  u.receive({ kind: 'command_result', status: 'ACCEPTED', reason: 'OK' });
+
+  // 4. Khi trời đang mưa -> Thu sào vào PHẢI thực thi ngay lập tức, KHÔNG hiện cảnh báo
+  u.context.window.adControlRack('RETRACT');
+  assert.notEqual(u.get('ad-confirm-dialog').style.display, 'flex');
+  assert.equal(u.sent.at(-1).payload.action, 'SET_ROD');
+  assert.equal(u.sent.at(-1).payload.params.target, 'RETRACTED');
+});

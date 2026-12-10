@@ -52,6 +52,11 @@ function processTelemetry(msg, flow, global, node, nowMs = Date.now()) {
     if (flow) {
       flow.set('extend_timestamp', extendTimeStr);
       flow.set('current_session_start_ms', sessionStartMs);
+      const nextSess = (data.drying && data.drying.session_id != null)
+        ? Number(data.drying.session_id)
+        : (Number(flow.get('current_session_id') || 0) + 1);
+      flow.set('current_session_id', nextSess);
+      if (data.drying && data.drying.batch_id) flow.set('current_batch_id', data.drying.batch_id);
     }
   } else if (data.rack_state === 0 && prevState === 1) {
     retractTimeStr = nowStr;
@@ -157,6 +162,8 @@ function processTelemetry(msg, flow, global, node, nowMs = Date.now()) {
     drying_seconds: Number(data.drying_sec ?? 0),
     drying_minutes: Number(data.drying_min ?? 0),
     drying_time_formatted: data.drying_time_str || '00:00:00',
+    batch_id: (data.drying && data.drying.batch_id) || (flow && flow.get('current_batch_id')) || null,
+    session_id: (data.drying && data.drying.session_id != null) ? Number(data.drying.session_id) : ((flow && flow.get('current_session_id')) || 0),
     extended_at: extendTimeStr,
     retracted_at: retractTimeStr,
     fan_active: Boolean(data.fan),

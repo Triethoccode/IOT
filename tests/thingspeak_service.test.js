@@ -169,8 +169,11 @@ describe('ThingSpeak 5-Field Integration & Node-RED Flow Verification', () => {
     assert.ok(uiNode && uiNode.format.includes('chart.umd.min.js'));
     // Verify HTML portion (excluding trailing <script>) preserves ALL original dashboard controls AND new chart views
     const htmlOnly = uiNode.format.replace(/<script>[\s\S]*?<\/script>\s*$/, '');
-    for (const marker of ['id="ad-sw-fan"', 'id="ad-sw-light"', 'id="ad-sw-auto"', 'id="ad-sw-sim"', 'id="ad-temp-val"', 'id="ad-hum-val"', 'id="ad-rain-bar"', 'id="ad-timer-clock"', 'id="ad-sim-panel"', 'id="ad-chart-db-temphum"', 'id="view-thingspeak"', 'id="ad-ts-chart-temphum"', 'id="ad-ts-table-body"']) {
+    for (const marker of ['id="ad-sw-fan"', 'id="ad-sw-light"', 'id="ad-sw-auto"', 'id="ad-sw-sim"', 'id="ad-temp-val"', 'id="ad-hum-val"', 'id="ad-rain-bar"', 'id="ad-timer-clock"', 'id="ad-sim-panel"', 'id="ad-chart-db-temphum"', 'id="view-thingspeak"', 'id="ad-ts-chart-temphum"', 'id="ad-ts-chart-rain"', 'id="ad-ts-chart-light"', 'id="ad-ts-table-body"']) {
       assert.ok(htmlOnly.includes(marker), `HTML must include ${marker}`);
+    }
+    for (const removed of ['id="ad-ts-chart-drying"', 'id="ad-ts-chart-rainlight"', 'id="ad-ts-f1-val"']) {
+      assert.ok(!htmlOnly.includes(removed), `HTML must not include removed element ${removed}`);
     }
   });
 });
