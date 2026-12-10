@@ -1,6 +1,7 @@
 'use strict';
 const fs = require('node:fs');
 const path = require('node:path');
+const { applyFiveTabLayout } = require('./apply-flow-layout');
 const root = path.resolve(__dirname, '..');
 const target = path.join(root, 'nodered_data/flows.json');
 let nodes = JSON.parse(fs.readFileSync(target, 'utf8'));
@@ -50,8 +51,11 @@ if (!telemetry.func.includes('IGNORE_SIMULATION_AT_REAL_INPUT')) {
 }
 const alertNode = find('fn_emergency_alert');
 if (alertNode) {
-  if (Array.isArray(alertNode.wires) && Array.isArray(alertNode.wires[0]) && !alertNode.wires[0].includes('ui_stitch_webapp')) {
-    alertNode.wires[0].push('ui_stitch_webapp');
+  if (!alertNode.func.includes('aerodry_extend_timestamp')) {
+    alertNode.func = alertNode.func.replace(
+      'const extendAt = flow.get("extend_timestamp") || "08:15:00";',
+      'const extendAt = flow.get("extend_timestamp") || (global && typeof global.get === "function" ? global.get("aerodry_extend_timestamp") : null) || "—";'
+    );
   }
   if (!alertNode.func.includes('kind: "device_alert"')) {
     alertNode.func = alertNode.func.replace(
@@ -361,5 +365,6 @@ upsert({ id:'fn_linh_connection_ui',type:'function',name:'Connection status for 
   func:'msg.payload=msg.payload.online ? "ONLINE" : "OFFLINE / dữ liệu cũ"; return msg;',x:760,y:1000,wires:[['ui_text_online']] });
 upsert({ id:'ui_command_result',type:'ui_text',group:'ui_group_col3_actuator',order:8,width:6,height:1,label:'Phản hồi thiết bị',
   format:'{{msg.payload.status}} {{msg.payload.reason}}',layout:'row-spread',x:970,y:700,wires:[] });
+nodes = applyFiveTabLayout(nodes);
 fs.writeFileSync(target,JSON.stringify(nodes,null,4)+'\n');
 console.log(`Updated ${nodes.length} nodes in nodered_data/flows.json`);

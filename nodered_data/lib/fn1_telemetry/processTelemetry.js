@@ -58,6 +58,9 @@ function processTelemetry(msg, flow, global, node, nowMs = Date.now()) {
       flow.set('current_session_id', nextSess);
       if (data.drying && data.drying.batch_id) flow.set('current_batch_id', data.drying.batch_id);
     }
+    if (global && typeof global.set === 'function') {
+      global.set('aerodry_extend_timestamp', extendTimeStr);
+    }
   } else if (data.rack_state === 0 && prevState === 1) {
     retractTimeStr = nowStr;
     if (flow) {
