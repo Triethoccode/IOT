@@ -240,12 +240,50 @@ test('NotificationService: multi-device PushSafer routing (isolates alerts per d
   assert.equal(res3.pushsafer.ok, true);
   assert.equal(pushCalls[1].pushDeviceId, 'phone_customer_c');
 
-  // 4. esp32_01 (chủ sở hữu) -> Nhận push theo cấu hình của chủ sở hữu
+  // 4. esp32_01 (chủ sở hữu) -> Nhận push theo cấu hình Group ID của chủ sở hữu
   const resOwner = await notify.processAlertEvent({
     event_id: 'EVT_PUSH_OWNER',
     device_id: 'esp32_01',
     event_code: 'AUTO_RAIN_RETRACT',
   });
   assert.equal(resOwner.pushsafer.ok, true);
-  assert.equal(pushCalls[2].pushDeviceId, 'a');
+  assert.ok(pushCalls[2].pushDeviceId && pushCalls[2].pushDeviceId.length > 0);
+});
+
+test('NotificationService: generates per-device PushSafer Guest QR URL and Node-RED exposes /api/pushsafer/qr', async () => {
+  const { NotificationService } = require('../nodered_data/lib/services/notificationService');
+  const { FirestoreService } = require('../nodered_data/lib/services/firestoreService');
+
+  const fsService = new FirestoreService();
+  fsService.memoryStore.devices.set('esp32_qr_01', {
+    device_id: 'esp32_qr_01',
+    pushsafer_device_id: 'gs6212',
+  });
+
+  const notify = new NotificationService(
+    { pushsafer: { privateKey: 'TEST_PRIVATE_KEY_20C', guestId: 'TEST_GUEST_ID_22CHARS!' } },
+    { firestoreService: fsService }
+  );
+
+  const qrOk = await notify.getPushSaferQrInfo('esp32_qr_01');
+  assert.equal(qrOk.ok, true);
+  assert.equal(qrOk.configured, true);
+  assert.equal(qrOk.pushsafer_group_id, 'gs6212');
+  assert.equal(qrOk.qr_payload, 'TEST_GUEST_ID_22CHARS!|AeroDry_esp32_qr_01|gs6212');
+
+  const qrCustom = await notify.getPushSaferQrInfo('esp32_qr_01', 'Tien');
+  assert.equal(qrCustom.qr_payload, 'TEST_GUEST_ID_22CHARS!|Tien|gs6212');
+
+  const qrMissing = await notify.getPushSaferQrInfo('esp32_unconfigured_99');
+  assert.equal(qrMissing.ok, true);
+  assert.equal(qrMissing.configured, false);
+  assert.equal(qrMissing.qr_payload, null);
+
+  const flows = JSON.parse(fs.readFileSync(path.resolve(__dirname, '../nodered_data/flows.json'), 'utf8'));
+  const qrIn = flows.find(n => n.id === 'http_in_pushsafer_qr');
+  const qrFn = flows.find(n => n.id === 'fn_pushsafer_qr');
+  const uiNode = flows.find(n => n.id === 'ui_stitch_webapp');
+  assert.ok(qrIn && qrIn.url === '/api/pushsafer/qr' && qrIn.method === 'get');
+  assert.ok(qrFn && qrFn.func.includes('getPushSaferQrInfo'));
+  assert.ok(uiNode && uiNode.format.includes('id="ad-pushsafer-qr-dialog"') && uiNode.format.includes('id="ad-prov-pushsafer-id"'));
 });

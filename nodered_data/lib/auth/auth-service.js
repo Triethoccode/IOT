@@ -90,6 +90,7 @@ class AuthService {
             passwordHash: u.passwordHash.trim(),
             deviceId: devs[0] || u.deviceId || u.device_id || process.env.DEVICE_ID || 'esp32_01',
             assigned_devices: devs,
+            pushsafer_device_id: u.pushsafer_device_id || u.pushsaferDeviceId || '',
             fullName: u.fullName || u.full_name || 'Khách hàng',
             role: u.role || 'customer'
           });

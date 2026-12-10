@@ -38,6 +38,7 @@ module.exports = {
   pushsafer: {
     apiUrl: 'https://www.pushsafer.com/api',
     privateKey: process.env.PUSHSAFER_PRIVATE_KEY || '',
+    guestId: process.env.PUSHSAFER_GUEST_ID || process.env.PUSHSAFER_GUEST_KEY || '',
     deviceId: process.env.PUSHSAFER_DEVICE_ID || 'a',
     icon: process.env.PUSHSAFER_ICON || '11',
     sound: process.env.PUSHSAFER_SOUND || '10',

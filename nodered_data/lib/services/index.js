@@ -51,6 +51,8 @@ function createAeroDryBackend(customConfig = {}, customDeps = {}) {
     getHistory24h: (opts) => historyQueryService.getHistoryLast24Hours(opts),
     // Hàm gọi nhanh cho trang chi tiết ThingSpeak (đọc feeds mỗi 15s qua Node-RED)
     getThingSpeakFeeds: (opts) => thingspeakService.fetchFeeds(opts),
+    // Hàm lấy thông tin mã QR đăng ký PushSafer Guest Device theo từng thiết bị
+    getPushSaferQrInfo: (deviceId) => notificationService.getPushSaferQrInfo(deviceId),
   };
 }
 

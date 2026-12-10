@@ -95,8 +95,11 @@ class NotificationService {
       if (fs.existsSync(localPath)) {
         const data = JSON.parse(fs.readFileSync(localPath, 'utf8'));
         if (Array.isArray(data.users)) {
-          const matched = data.users.find(u => (u.deviceId === deviceId || u.device_id === deviceId));
-          if (matched && (matched.pushsafer_device_id || matched.pushsaferDeviceId)) {
+          const matched = data.users.find(u =>
+            (u.deviceId === deviceId || u.device_id === deviceId || (Array.isArray(u.assigned_devices) && u.assigned_devices.includes(deviceId))) &&
+            (u.pushsafer_device_id || u.pushsaferDeviceId)
+          );
+          if (matched) {
             return {
               deviceId: String(matched.pushsafer_device_id || matched.pushsaferDeviceId).trim(),
               privateKey: matched.pushsafer_key ? String(matched.pushsafer_key).trim() : (this.config.pushsafer.privateKey || null),
@@ -118,6 +121,64 @@ class NotificationService {
     // Với các thiết bị khách hàng khác (như esp32_02) chưa cấu hình pushsafer_device_id:
     // Trả về null để KHÔNG gửi broadcast làm phiền máy của người khác
     return null;
+  }
+
+  /**
+   * Tạo thông tin mã QR đăng ký nhanh PushSafer Guest Device theo đúng thiết bị / Group ID
+   * Định dạng chuẩn của máy quét QR trong app PushSafer: <GUEST_ID>|<DeviceName>|<GroupID>
+   */
+  async getPushSaferQrInfo(deviceId, customName = '') {
+    const devId = String(deviceId || this.config.deviceId || 'esp32_01').trim();
+    const target = await this.getPushSaferTargetByDeviceId(devId);
+    const groupId = target && target.deviceId ? String(target.deviceId).trim() : '';
+    const guestId = String(
+      this.config.pushsafer.guestId ||
+      this.config.pushsafer.guestKey ||
+      ''
+    ).trim();
+
+    if (!guestId) {
+      return {
+        ok: true,
+        configured: false,
+        device_id: devId,
+        pushsafer_group_id: groupId || null,
+        guest_id: null,
+        qr_payload: null,
+        guest_url: null,
+        message: 'Hệ thống chưa cấu hình PUSHSAFER_GUEST_ID trong .env (lấy từ mục QR Guest trên pushsafer.com).',
+      };
+    }
+
+    if (!groupId || groupId === 'a') {
+      return {
+        ok: true,
+        configured: false,
+        device_id: devId,
+        pushsafer_group_id: groupId || null,
+        guest_id: guestId,
+        qr_payload: null,
+        guest_url: null,
+        message: `Thiết bị ${devId} chưa được gán PushSafer Group ID (ví dụ: gs6212). Vui lòng cấu hình trong Cổng Quản Trị Admin.`,
+      };
+    }
+
+    const cleanName = String(customName || '').replace(/\|/g, '').trim();
+    const guestName = cleanName || `AeroDry_${devId}`;
+    const qrPayload = `${guestId}|${guestName}|${groupId}`;
+    const deepLink = `pushsafer://guest+${qrPayload}`;
+
+    return {
+      ok: true,
+      configured: true,
+      device_id: devId,
+      pushsafer_group_id: groupId,
+      guest_id: guestId,
+      guest_name: guestName,
+      qr_payload: qrPayload,
+      guest_url: deepLink,
+      message: `Mở app PushSafer → bấm Quét QR trên màn hình đăng nhập để tự vào nhóm ${groupId} của ${devId}.`,
+    };
   }
 
   /**

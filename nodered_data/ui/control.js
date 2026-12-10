@@ -140,6 +140,7 @@
     if (el('ad-rain-banner')) el('ad-rain-banner').style.display = 'none';
     if (el('ad-humidity-dialog')) el('ad-humidity-dialog').style.display = 'none';
     if (el('ad-confirm-dialog')) el('ad-confirm-dialog').style.display = 'none';
+    if (el('ad-pushsafer-qr-dialog')) el('ad-pushsafer-qr-dialog').style.display = 'none';
     pendingConfirmAction = null;
   }
 
@@ -616,6 +617,7 @@
   window.adCloseHumidityDialog = () => {
     if (el('ad-humidity-dialog')) el('ad-humidity-dialog').style.display = 'none';
     if (el('ad-confirm-dialog')) el('ad-confirm-dialog').style.display = 'none';
+    if (el('ad-pushsafer-qr-dialog')) el('ad-pushsafer-qr-dialog').style.display = 'none';
     pendingConfirmAction = null;
   };
 
@@ -1524,6 +1526,110 @@
 
   
   // =========================================================================
+  // PUSHSAFER GUEST DEVICE QR MODAL (PER-DEVICE GROUP REGISTRATION)
+  // =========================================================================
+  let currentPushSaferQrData = null;
+  let currentPushSaferQrPayload = '';
+
+  window.adClosePushSaferQrDialog = function() {
+    if (el('ad-pushsafer-qr-dialog')) el('ad-pushsafer-qr-dialog').style.display = 'none';
+  };
+
+  window.adCopyPushSaferLink = function() {
+    if (!currentPushSaferQrPayload) {
+      window.adShowToast('Chưa có mã đăng ký PushSafer cho thiết bị này.', 'warning');
+      return;
+    }
+    try {
+      if (navigator && navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+        navigator.clipboard.writeText(currentPushSaferQrPayload).then(() => {
+          window.adShowToast('Đã sao chép mã đăng ký PushSafer Guest!', 'success');
+        }).catch(() => {
+          window.adShowToast('Mã: ' + currentPushSaferQrPayload, 'info');
+        });
+      } else {
+        window.adShowToast('Mã: ' + currentPushSaferQrPayload, 'info');
+      }
+    } catch (_) {
+      window.adShowToast('Không thể sao chép tự động.', 'error');
+    }
+  };
+
+  window.adUpdatePushSaferQr = function() {
+    const data = currentPushSaferQrData;
+    const box = el('ad-ps-qr-box');
+    if (!data || !data.configured || !data.guest_id || !data.pushsafer_group_id) return;
+
+    const rawName = (el('ad-ps-qr-name-input')?.value || '').replace(/\|/g, '').trim();
+    const guestName = rawName || data.guest_name || ('AeroDry_' + (data.device_id || 'esp32_01'));
+    const payload = `${data.guest_id}|${guestName}|${data.pushsafer_group_id}`;
+    currentPushSaferQrPayload = payload;
+
+    const openLink = el('ad-ps-qr-open-link');
+    if (openLink) openLink.href = 'pushsafer://guest+' + payload;
+
+    if (box) {
+      if (typeof window.qrcode === 'function') {
+        const qr = window.qrcode(0, 'M');
+        qr.addData(payload);
+        qr.make();
+        box.innerHTML = qr.createSvgTag({ scalable: true, margin: 2 });
+        const svgEl = box.querySelector('svg');
+        if (svgEl) {
+          svgEl.style.width = '100%';
+          svgEl.style.height = '100%';
+          svgEl.style.display = 'block';
+        }
+      } else {
+        box.innerHTML = '<div style="text-align: center; font-size: 12px; color: #334155; word-break: break-all;">Thư viện QR chưa tải xong. Dùng nút <strong>Sao chép mã Guest</strong> bên dưới.</div>';
+      }
+    }
+  };
+
+  window.adOpenPushSaferQrDialog = async function() {
+    if (!state.authenticated || state.role === 'admin') return;
+    const dialog = el('ad-pushsafer-qr-dialog');
+    if (dialog) dialog.style.display = 'flex';
+
+    const devId = state.deviceId || 'esp32_01';
+    text('ad-ps-qr-device', devId);
+    text('ad-ps-qr-group', 'Đang tải...');
+    text('ad-ps-qr-status', 'Đang lấy cấu hình PushSafer cho thiết bị ' + devId + '...');
+    currentPushSaferQrData = null;
+    currentPushSaferQrPayload = '';
+    const box = el('ad-ps-qr-box');
+    if (box) box.innerHTML = '<span style="font-size: 13px; color: #64748b; text-align: center;">Đang tạo mã QR...</span>';
+    if (el('ad-ps-qr-actions')) el('ad-ps-qr-actions').style.display = 'none';
+
+    if (typeof fetch !== 'function') return;
+    try {
+      const res = await fetch('/api/pushsafer/qr?device_id=' + encodeURIComponent(devId));
+      const data = await res.json();
+      text('ad-ps-qr-group', data.pushsafer_group_id || 'Chưa gán');
+
+      if (!data.ok || !data.configured || !data.qr_payload) {
+        text('ad-ps-qr-status', data.message || 'Thiết bị chưa được cấu hình mã PushSafer Guest ID / Group ID.');
+        if (box) {
+          box.innerHTML = '<div style="text-align: center; padding: 12px; color: #ef4444; font-size: 12.5px; line-height: 1.5;"><strong>Chưa sẵn sàng QR</strong><br>Kiểm tra PUSHSAFER_GUEST_ID trong .env và Group ID của thiết bị.</div>';
+        }
+        return;
+      }
+
+      currentPushSaferQrData = data;
+      const nameInput = el('ad-ps-qr-name-input');
+      if (nameInput && !nameInput.value) {
+        nameInput.placeholder = 'Mặc định: ' + (data.guest_name || ('AeroDry_' + devId));
+      }
+      text('ad-ps-qr-status', data.message || 'Mở app PushSafer → quét mã QR trên màn hình đăng nhập.');
+      if (el('ad-ps-qr-actions')) el('ad-ps-qr-actions').style.display = 'flex';
+      window.adUpdatePushSaferQr();
+    } catch (_) {
+      text('ad-ps-qr-status', 'Không thể kết nối tới API /api/pushsafer/qr trên Node-RED.');
+      if (box) box.innerHTML = '<span style="font-size: 12.5px; color: #ef4444;">Lỗi tải mã QR</span>';
+    }
+  };
+
+  // =========================================================================
   // ADMIN PORTAL & PROVISIONING FUNCTIONS
   // =========================================================================
   let adminOverviewData = { users: [], devices: [] };
@@ -1723,6 +1829,7 @@
         }
         if (hintEl) hintEl.textContent = 'Tài khoản đã có trong hệ thống. Đang hiển thị sào sở hữu và họ tên.';
         if (el('ad-prov-name')) el('ad-prov-name').value = u.fullName || '';
+        if (el('ad-prov-pushsafer-id')) el('ad-prov-pushsafer-id').value = u.pushsafer_device_id || '';
         currentProvDevices = Array.isArray(u.assigned_devices) && u.assigned_devices.length ? [...u.assigned_devices] : (u.deviceId ? [u.deviceId] : []);
         renderProvDeviceBadges();
 
@@ -1736,6 +1843,7 @@
         }
         if (hintEl) hintEl.textContent = 'Tài khoản mới. Vui lòng nhập họ tên, mật khẩu ban đầu và gán thiết bị.';
         if (el('ad-prov-keep-pass-row')) el('ad-prov-keep-pass-row').style.display = 'none';
+        if (el('ad-prov-pushsafer-id')) el('ad-prov-pushsafer-id').value = '';
         window.adToggleKeepPassword(false);
         if (!el('ad-prov-password')?.value) window.adGenerateAutoPass();
       }
@@ -1768,6 +1876,7 @@
     const fullName = (el('ad-prov-name')?.value || '').trim();
     const keepPass = el('ad-prov-keep-pass-checkbox')?.checked === true && el('ad-prov-keep-pass-row')?.style.display !== 'none';
     const password = (el('ad-prov-password')?.value || '').trim();
+    const pushsaferDeviceId = (el('ad-prov-pushsafer-id')?.value || '').trim();
     const sendEmail = el('ad-prov-send-email')?.checked === true;
 
     if (!email || !email.includes('@')) {
@@ -1800,6 +1909,7 @@
           fullName,
           role: 'customer',
           assigned_devices: currentProvDevices,
+          pushsafer_device_id: pushsaferDeviceId || undefined,
           password: keepPass ? null : password,
           keepExistingPassword: keepPass,
           sendEmail
@@ -1846,6 +1956,10 @@
       navTs.style.backgroundColor = activeView === 'thingspeak' ? 'var(--accent-soft)' : 'transparent';
       navTs.style.color = activeView === 'thingspeak' ? 'var(--accent)' : 'var(--text-secondary)';
       navTs.style.borderColor = activeView === 'thingspeak' ? 'var(--accent)' : 'var(--border)';
+    }
+    const navQr = el('ad-nav-pushsafer-qr');
+    if (navQr && navQr.style) {
+      navQr.style.display = isAdmin ? 'none' : 'inline-flex';
     }
 
     let displayEmail = state.email;

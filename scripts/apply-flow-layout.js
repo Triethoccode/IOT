@@ -284,6 +284,9 @@ function applyFiveTabLayout(inputNodes) {
     http_out_device_actuators:   { z: 'tab_rest_api', x: 910, y: 670 },
     http_in_alert_demo:          { z: 'tab_rest_api', x: 190, y: 730 },
     fn_alert_demo:               { z: 'tab_rest_api', x: 540, y: 730 },
+    http_in_pushsafer_qr:        { z: 'tab_rest_api', x: 190, y: 790 },
+    fn_pushsafer_qr:             { z: 'tab_rest_api', x: 540, y: 790 },
+    http_out_pushsafer_qr:       { z: 'tab_rest_api', x: 910, y: 790 },
 
     // --- TAB 5: LEGACY UI WIDGETS ---
     ui_gauge_rssi:        { z: 'tab_legacy_widgets', x: 330, y: 100 },
@@ -410,10 +413,14 @@ function applyFiveTabLayout(inputNodes) {
     {
       id: 'grp_api_device',
       z: 'tab_rest_api',
-      name: '4D. Device Shadow & Demo Alert',
+      name: '4D. Device Shadow, PushSafer QR & Demo Alert',
       color: '#7c3aed',
-      x: 54, y: 629, w: 1012, h: 142,
-      members: ['http_in_device_actuators', 'fn_device_actuators', 'http_out_device_actuators', 'http_in_alert_demo', 'fn_alert_demo', 'http_out_alert_demo']
+      x: 54, y: 629, w: 1012, h: 202,
+      members: [
+        'http_in_device_actuators', 'fn_device_actuators', 'http_out_device_actuators',
+        'http_in_alert_demo', 'fn_alert_demo', 'http_out_alert_demo',
+        'http_in_pushsafer_qr', 'fn_pushsafer_qr', 'http_out_pushsafer_qr'
+      ]
     },
 
     // Tab 5

@@ -88,6 +88,9 @@ if (!html.includes('Space+Grotesk')) {
 if (!html.includes('chart.umd.min.js')) {
   html = html.replace('<style>', '<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script>\n\n<style>');
 }
+if (!html.includes('qrcode-generator')) {
+  html = html.replace('<style>', '<script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.min.js"></script>\n\n<style>');
+}
 // 1b. Inject Tech Typography, larger legible font scale & Chart Skeleton styles (no logic change)
 const techThemeCss = `/* AERODRY_TECH_THEME_START */
   #aerodry-stitch-app {
@@ -105,6 +108,33 @@ const techThemeCss = `/* AERODRY_TECH_THEME_START */
   }
   #aerodry-stitch-app .ad-brand-name { font-size: 19px !important; }
   #aerodry-stitch-app .ad-card-title { font-size: 16.5px !important; }
+  #aerodry-stitch-app .ad-header-inner {
+    max-width: 100% !important;
+    width: 100% !important;
+    margin: 0 !important;
+    padding: 10px 28px !important;
+    height: auto !important;
+    min-height: 66px !important;
+    gap: 18px !important;
+    flex-wrap: wrap !important;
+  }
+  #aerodry-stitch-app .ad-brand {
+    flex-shrink: 0 !important;
+  }
+  #aerodry-stitch-app .ad-header-actions {
+    flex: 1 1 auto !important;
+    justify-content: flex-end !important;
+    flex-wrap: wrap !important;
+    gap: 10px !important;
+  }
+  #aerodry-stitch-app .ad-header-actions .ad-btn-chip {
+    white-space: nowrap !important;
+  }
+  @media (min-width: 1120px) {
+    #aerodry-stitch-app #ad-nav-pushsafer-qr {
+      margin-right: auto !important;
+    }
+  }
   #aerodry-stitch-app .ad-btn-chip { font-size: 13.5px !important; padding: 8px 14px !important; }
   #aerodry-stitch-app .ad-badge { font-size: 12.5px !important; padding: 5px 11px !important; }
   #aerodry-stitch-app .ad-info-row { font-size: 14px !important; }
@@ -248,6 +278,10 @@ const headerNavHtml = `<!-- AERODRY_HEADER_NAV_START -->
             <span class="material-symbols-outlined" style="font-size: 18px;">monitoring</span>
             <span class="hide-sm">ThingSpeak</span>
           </button>
+          <button type="button" id="ad-nav-pushsafer-qr" class="ad-btn-chip" onclick="window.adOpenPushSaferQrDialog()" title="Quét QR nhận cảnh báo PushSafer trên điện thoại" style="font-weight: 600;">
+            <span class="material-symbols-outlined" style="font-size: 18px; color: #0284c7 !important;">qr_code_2</span>
+            <span class="hide-sm">Cảnh báo ĐT</span>
+          </button>
           <!-- AERODRY_HEADER_NAV_END -->`;
 if (html.includes('<!-- AERODRY_HEADER_NAV_START -->')) {
   html = html.replace(/<!-- AERODRY_HEADER_NAV_START -->[\s\S]*?<!-- AERODRY_HEADER_NAV_END -->/, headerNavHtml);
@@ -279,8 +313,33 @@ if (html.includes('<!-- AERODRY_CONFIRM_DIALOG_START -->')) {
 } else {
   html = html.replace('<!-- Humidity Prolonged Fan Offer Dialog -->', confirmDialogHtml + '\n\n  <!-- Humidity Prolonged Fan Offer Dialog -->');
 }
+// 6. Inject PushSafer QR Registration Dialog (#ad-pushsafer-qr-dialog)
+const pushsaferQrHtml = fs.readFileSync(path.join(root, 'nodered_data/ui/pushsafer-qr-dialog.html'), 'utf8').trim();
+if (html.includes('<!-- AERODRY_PUSHSAFER_QR_START -->')) {
+  html = html.replace(/<!-- AERODRY_PUSHSAFER_QR_START -->[\s\S]*?<!-- AERODRY_PUSHSAFER_QR_END -->/, pushsaferQrHtml);
+} else {
+  html = html.replace('<!-- Humidity Prolonged Fan Offer Dialog -->', pushsaferQrHtml + '\n\n  <!-- Humidity Prolonged Fan Offer Dialog -->');
+}
+// 7. Inject PushSafer Group ID field into Admin Provision Form
+const adminPushsaferFieldHtml = `<!-- AERODRY_ADMIN_PUSHSAFER_START -->
+          <div style="border: 1px solid var(--border); border-radius: 12px; padding: 16px 18px; background-color: var(--bg-well);">
+            <label for="ad-prov-pushsafer-id" style="display: block; font-size: 13px; font-weight: 700; color: var(--text-primary); margin-bottom: 6px;">
+              PushSafer Group / Device ID (Dùng cho cảnh báo ĐT &amp; Mã QR)
+            </label>
+            <input type="text" id="ad-prov-pushsafer-id" placeholder="Ví dụ: gs6212 (lấy từ Device Groups trên pushsafer.com)"
+              style="width: 100%; max-width: 360px; padding: 9px 12px; border-radius: 8px; border: 1px solid var(--border); background-color: var(--bg-card) !important; color: var(--text-primary) !important; font-size: 13px; font-family: 'JetBrains Mono', monospace; outline: none;" />
+            <div style="font-size: 12px; color: var(--text-muted); margin-top: 6px;">
+              Mỗi mạch ESP32 nên gắn 1 mã Group riêng (vd: <code>gs6212</code>) để Web tự sinh mã QR đăng ký điện thoại cho riêng hộ gia đình đó.
+            </div>
+          </div>
+          <!-- AERODRY_ADMIN_PUSHSAFER_END -->`;
+if (html.includes('<!-- AERODRY_ADMIN_PUSHSAFER_START -->')) {
+  html = html.replace(/<!-- AERODRY_ADMIN_PUSHSAFER_START -->[\s\S]*?<!-- AERODRY_ADMIN_PUSHSAFER_END -->/, adminPushsaferFieldHtml);
+} else if (html.includes('<!-- Step 3: Password & Security -->')) {
+  html = html.replace('<!-- Step 3: Password & Security -->', adminPushsaferFieldHtml + '\n\n          <!-- Step 3: Password & Security -->');
+}
 // Safety guard: verify original dashboard controls AND new chart sections are all intact in HTML
-for (const requiredId of ['id="ad-sw-fan"', 'id="ad-sw-light"', 'id="ad-sw-auto"', 'id="ad-temp-val"', 'id="ad-sim-panel"', 'id="ad-timer-clock"', 'id="ad-session-name"', 'id="ad-chart-db-temphum"', 'id="view-thingspeak"', 'id="ad-confirm-dialog"']) {
+for (const requiredId of ['id="ad-sw-fan"', 'id="ad-sw-light"', 'id="ad-sw-auto"', 'id="ad-temp-val"', 'id="ad-sim-panel"', 'id="ad-timer-clock"', 'id="ad-session-name"', 'id="ad-chart-db-temphum"', 'id="view-thingspeak"', 'id="ad-confirm-dialog"', 'id="ad-pushsafer-qr-dialog"', 'id="ad-prov-pushsafer-id"']) {
   if (!html.includes(requiredId)) {
     throw new Error(`Build aborted: missing required UI element ${requiredId}`);
   }
@@ -350,6 +409,101 @@ upsert({
   y: 2500,
   wires: []
 });
+// Upsert PushSafer QR API endpoint (GET /api/pushsafer/qr?device_id=...)
+upsert({
+  id: 'http_in_pushsafer_qr',
+  type: 'http in',
+  name: 'GET /api/pushsafer/qr',
+  url: '/api/pushsafer/qr',
+  method: 'get',
+  upload: false,
+  swaggerDoc: '',
+  x: 190,
+  y: 790,
+  wires: [['fn_pushsafer_qr']]
+});
+upsert({
+  id: 'fn_pushsafer_qr',
+  type: 'function',
+  name: 'Tạo thông tin QR PushSafer theo thiết bị',
+  outputs: 1,
+  func: `const deviceId = String(msg.req?.query?.device_id || 'esp32_01').trim();
+const backend = global.get("aeroDryBackend");
+if (!backend || typeof backend.getPushSaferQrInfo !== "function") {
+    msg.statusCode = 503;
+    msg.payload = { ok: false, configured: false, device_id: deviceId, message: "Dịch vụ PushSafer chưa sẵn sàng." };
+    return msg;
+}
+backend.getPushSaferQrInfo(deviceId)
+    .then(data => {
+        msg.statusCode = 200;
+        msg.payload = data;
+        node.send(msg);
+        node.done();
+    })
+    .catch(err => {
+        msg.statusCode = 500;
+        msg.payload = { ok: false, configured: false, device_id: deviceId, message: err.message };
+        node.send(msg);
+        node.done();
+    });
+return;`,
+  x: 540,
+  y: 790,
+  wires: [['http_out_pushsafer_qr']]
+});
+upsert({
+  id: 'http_out_pushsafer_qr',
+  type: 'http response',
+  name: 'Trả về JSON PushSafer QR (HTTP)',
+  statusCode: '',
+  headers: {
+    'Content-Type': 'application/json; charset=utf-8',
+    'Cache-Control': 'no-store'
+  },
+  x: 910,
+  y: 790,
+  wires: []
+});
+// Ensure Admin Provision & Lookup support pushsafer_device_id cleanly
+const adminProvNode = find('fn_admin_provision');
+if (adminProvNode && !adminProvNode.func.includes('pushsafer_device_id')) {
+  adminProvNode.func = adminProvNode.func
+    .replace(
+      'const sendEmail = body.sendEmail === true;',
+      'const sendEmail = body.sendEmail === true;\nconst pushsaferDeviceId = body.pushsafer_device_id !== undefined ? String(body.pushsafer_device_id).trim() : (body.pushsaferDeviceId !== undefined ? String(body.pushsaferDeviceId).trim() : undefined);'
+    )
+    .replace(
+      '        keepExistingPassword\n    });',
+      '        keepExistingPassword,\n        pushsafer_device_id: pushsaferDeviceId\n    });'
+    )
+    .replace(
+      "            device_id: primaryDevice\n        })",
+      "            device_id: primaryDevice,\n            ...(pushsaferDeviceId ? { pushsafer_device_id: pushsaferDeviceId } : {})\n        })"
+    )
+    .replace(
+      "                updated_at_ms: Date.now()\n            }, true)",
+      "                ...(pushsaferDeviceId ? { pushsafer_device_id: pushsaferDeviceId } : {}),\n                updated_at_ms: Date.now()\n            }, true)"
+    )
+    .replace(
+      '            deviceId: saved.deviceId\n        }',
+      '            deviceId: saved.deviceId,\n            pushsafer_device_id: saved.pushsafer_device_id || pushsaferDeviceId || \'\'\n        }'
+    );
+}
+const adminLookupNode = find('fn_admin_lookup');
+if (adminLookupNode && !adminLookupNode.func.includes('pushsafer_device_id')) {
+  adminLookupNode.func = adminLookupNode.func.replace(
+    '        assigned_devices: user.assigned_devices || [user.deviceId]\n    }',
+    '        assigned_devices: user.assigned_devices || [user.deviceId],\n        pushsafer_device_id: user.pushsafer_device_id || \'\'\n    }'
+  );
+}
+const adminOverviewNode = find('fn_admin_overview');
+if (adminOverviewNode && !adminOverviewNode.func.includes('pushsafer_device_id')) {
+  adminOverviewNode.func = adminOverviewNode.func.replace(
+    '        assigned_devices: u.assigned_devices || [u.deviceId]\n    });',
+    '        assigned_devices: u.assigned_devices || [u.deviceId],\n        pushsafer_device_id: u.pushsafer_device_id || \'\'\n    });'
+  );
+}
 upsert({ id: gatewayId, type:'function', name:'Linh W17: command / matchAck / heartbeat', outputs:4,
   func:'return global.get("aeroDryRoute")(global.get("aeroDryControl"), msg);',
   initialize:'global.get("aeroDryControl").reset();', finalize:'global.get("aeroDryControl").reset();',
