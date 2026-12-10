@@ -27,11 +27,13 @@ PubSubClient g_mqtt(g_wifiClient);
 Servo g_servo;
 LiquidCrystal_I2C* g_lcd = nullptr;
 uint8_t g_lcd_addr = LCD_I2C_ADDR;
+bool g_lcd_ready = false;
+uint32_t g_last_lcd_retry_ms = 0;
 char g_boot_id[24];
 std::atomic<uint32_t> g_connection_id{0};
 struct TxPacket { char topic[80]; char payload[3072]; uint32_t queued_ms; bool retained; };
 struct RxPacket { char payload[768]; };
-ButtonDebounce g_buttons[] = {{PIN_BTN_EXTEND,HIGH,HIGH,0}, {PIN_BTN_RETRACT,HIGH,HIGH,0}, {PIN_BTN_RESET,HIGH,HIGH,0}};
+ButtonDebounce g_buttons[] = {{PIN_BTN_EXTEND,HIGH,HIGH,0}, {PIN_BTN_RETRACT,HIGH,HIGH,0}, {PIN_BTN_RESET,HIGH,HIGH,0}, {PIN_BTN_FAN,HIGH,HIGH,0}};
 QueueHandle_t g_events, g_acks, g_telemetry, g_state, g_commands;
 std::atomic<bool> g_portal_requested{false};
 std::atomic<bool> g_publish_state_requested{false};
@@ -60,7 +62,18 @@ void onHardwareActuatorChange(const ActuatorStatus& act) {
   // Update relay BEFORE servo motion (fan must be off before extending).
   digitalWrite(PIN_RELAY_FAN, act.fan_on ? RELAY_ACTIVE_LEVEL : RELAY_INACTIVE_LEVEL);
   digitalWrite(PIN_LED_LIGHT, act.light_on ? HIGH : LOW);
-  g_servo.write(act.servo_target_deg);
+  static int current_deg = SERVO_ANGLE_RETRACTED;
+  const int target_deg = act.servo_target_deg;
+  if (current_deg == target_deg) {
+    g_servo.write(target_deg);
+    return;
+  }
+  const int step = (target_deg > current_deg) ? 1 : -1;
+  while (current_deg != target_deg) {
+    current_deg += step;
+    g_servo.write(current_deg);
+    delay(15);
+  }
 }
 void onSessionEventGenerated(const SessionRecord& record) {
   g_contract.buildSessionJson(record, g_json, sizeof(g_json));
@@ -193,33 +206,90 @@ void pollPhysicalButtons(uint32_t now,uint32_t epoch,bool synced) {
   if (isButtonPressedEdge(g_buttons[0],now)) g_fsm.commandExtendRod(now,epoch,synced,REASON_MANUAL_BTN,s);
   if (isButtonPressedEdge(g_buttons[1],now)) g_fsm.commandRetractRod(now,epoch,synced,REASON_MANUAL_BTN,s);
   if (isButtonPressedEdge(g_buttons[2],now)) g_fsm.commandResetCounter(now,epoch,synced,s);
+  if (isButtonPressedEdge(g_buttons[3],now)) g_fsm.commandSetFan(!g_fsm.getActuators().fan_on);
+}
+bool recoverI2cBus() {
+  pinMode(PIN_I2C_SDA, INPUT_PULLUP);
+  pinMode(PIN_I2C_SCL, INPUT_PULLUP);
+  delay(2);
+  if (digitalRead(PIN_I2C_SDA) == HIGH && digitalRead(PIN_I2C_SCL) == HIGH) return true;
+  // Clock out up to 9 pulses on SCL to release a stuck I2C slave (PCF8574)
+  pinMode(PIN_I2C_SCL, OUTPUT);
+  for (uint8_t i = 0; i < 9; ++i) {
+    digitalWrite(PIN_I2C_SCL, LOW); delayMicroseconds(10);
+    digitalWrite(PIN_I2C_SCL, HIGH); delayMicroseconds(10);
+  }
+  pinMode(PIN_I2C_SDA, OUTPUT);
+  digitalWrite(PIN_I2C_SDA, LOW); delayMicroseconds(10);
+  digitalWrite(PIN_I2C_SCL, HIGH); delayMicroseconds(10);
+  digitalWrite(PIN_I2C_SDA, HIGH); delayMicroseconds(10);
+  pinMode(PIN_I2C_SDA, INPUT_PULLUP);
+  pinMode(PIN_I2C_SCL, INPUT_PULLUP);
+  delay(2);
+  return digitalRead(PIN_I2C_SDA) == HIGH && digitalRead(PIN_I2C_SCL) == HIGH;
 }
 uint8_t detectLcdAddress() {
-  uint8_t detected = 0;
-  uint8_t foundCount = 0;
-  Serial.printf("[I2C] Scanning SDA=GPIO%d, SCL=GPIO%d...\n", PIN_I2C_SDA, PIN_I2C_SCL);
-  for (uint8_t addr = 0x08; addr <= 0x77; ++addr) {
+  Serial.printf("[I2C] Checking SDA=GPIO%d, SCL=GPIO%d...\n", PIN_I2C_SDA, PIN_I2C_SCL);
+  if (!recoverI2cBus()) {
+    Serial.printf("[I2C] Bus stuck LOW (SDA=%d, SCL=%d)! Skipping LCD so ESP32 stays responsive.\n",
+                  digitalRead(PIN_I2C_SDA), digitalRead(PIN_I2C_SCL));
+    return 0;
+  }
+  Wire.begin(PIN_I2C_SDA, PIN_I2C_SCL);
+  Wire.setClock(50000);
+  Wire.setTimeOut(20);
+  const uint8_t candidates[] = {0x27, 0x3F, 0x20, 0x21, 0x22, 0x23, 0x24, 0x25, 0x26, 0x38, 0x39, 0x3A, 0x3B, 0x3C, 0x3D, 0x3E};
+  for (uint8_t addr : candidates) {
     Wire.beginTransmission(addr);
     if (Wire.endTransmission() == 0) {
-      Serial.printf("[I2C] Found device at 0x%02X\n", addr);
-      if (addr == 0x27 || addr == 0x3F || !detected) detected = addr;
-      ++foundCount;
+      Serial.printf("[I2C] Found LCD at 0x%02X\n", addr);
+      return addr;
     }
   }
-  if (!foundCount) {
-    Serial.println("[I2C] No I2C device found! Check VCC(5V)/GND/SDA(21)/SCL(22).");
-    return LCD_I2C_ADDR;
+  Serial.println("[I2C] No LCD found! Check VCC(5V)/GND/SDA(21)/SCL(22).");
+  return 0;
+}
+bool initLcdSafe() {
+  const uint8_t addr = detectLcdAddress();
+  if (!addr) {
+    g_lcd_ready = false;
+    return false;
   }
-  Serial.printf("[I2C] Using LCD address: 0x%02X\n", detected);
-  return detected;
+  if (!g_lcd || g_lcd_addr != addr) {
+    delete g_lcd;
+    g_lcd_addr = addr;
+    g_lcd = new LiquidCrystal_I2C(g_lcd_addr, 16, 2);
+  }
+  g_lcd->init();
+  // LiquidCrystal_I2C::init() calls Wire.begin(), so re-apply safe clock & timeout.
+  Wire.setClock(50000);
+  Wire.setTimeOut(20);
+  g_lcd->backlight();
+  g_lcd_ready = true;
+  return true;
 }
 void printLcdLine(uint8_t row,const char* text) {
-  if (!g_lcd) return;
+  if (!g_lcd || !g_lcd_ready) return;
   char padded[17]; snprintf(padded,sizeof(padded),"%-16.16s",text); g_lcd->setCursor(0,row); g_lcd->print(padded);
 }
 void updateLocalLcd(uint32_t now) {
   if ((uint32_t)(now-g_last_lcd_ms)<LCD_PAGE_SWITCH_MS) return;
   g_last_lcd_ms=now; g_lcd_page=(g_lcd_page+1)%2;
+  if (!g_lcd_ready) {
+    if ((uint32_t)(now - g_last_lcd_retry_ms) >= 15000UL) {
+      g_last_lcd_retry_ms = now;
+      initLcdSafe();
+    }
+    if (!g_lcd_ready) return;
+  }
+  Wire.beginTransmission(g_lcd_addr);
+  if (Wire.endTransmission() != 0) {
+    Serial.println("[I2C] LCD not responding, pausing LCD updates.");
+    g_lcd_ready = false;
+    g_last_lcd_retry_ms = now;
+    Wire.end();
+    return;
+  }
   char line1[17],line2[17];
   buildLcdLines(g_lcd_page,g_sensors.getSnapshot(),g_fsm.getActuators(),g_tracker.getTotalDryingSec(now),WiFi.status()==WL_CONNECTED,line1,line2);
   printLcdLine(0,line1); printLcdLine(1,line2);
@@ -235,11 +305,9 @@ void setup() {
   pinMode(PIN_LED_LIGHT,OUTPUT); digitalWrite(PIN_LED_LIGHT,LOW);
   for (const auto& b:g_buttons) pinMode(b.pin,INPUT_PULLUP);
   g_servo.setPeriodHertz(50); g_servo.attach(PIN_SERVO,500,2400); g_servo.write(SERVO_ANGLE_RETRACTED);
-  Wire.begin(PIN_I2C_SDA,PIN_I2C_SCL); Wire.setTimeOut(20);
-  g_lcd_addr = detectLcdAddress();
-  g_lcd = new LiquidCrystal_I2C(g_lcd_addr, 16, 2);
-  g_lcd->init(); g_lcd->backlight();
-  printLcdLine(0,"AeroDry G21"); printLcdLine(1,"Khoi dong...");
+  if (initLcdSafe()) {
+    printLcdLine(0,"AeroDry G21"); printLcdLine(1,"Khoi dong...");
+  }
   g_sensors.begin(); g_sensors.update(millis());
   g_tracker.setSessionCallback(onSessionEventGenerated); g_fsm.setAlertCallback(onAlertEventGenerated);
   g_fsm.setHardwareCallback(onHardwareActuatorChange);

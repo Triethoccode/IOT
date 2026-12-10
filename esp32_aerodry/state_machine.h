@@ -204,8 +204,8 @@ public:
       }
     }
 
-    // 3. Theo dõi độ ẩm cao kéo dài (>= 85% liên tục -> gửi email nhắc bật quạt, Mục 3.8)
-    if (s.dht_valid && s.humidity_pct >= HUMIDITY_RETRACT_PCT) {
+    // 3. Theo dõi độ ẩm cao kéo dài (> HIGH_HUMIDITY_PROLONGED_PCT liên tục -> gửi email nhắc bật quạt, Mục 3.8)
+    if (s.dht_valid && s.humidity_pct > HIGH_HUMIDITY_PROLONGED_PCT) {
       if (!_high_hum_tracking) {
         _high_hum_tracking             = true;
         _high_hum_start_ms             = now_ms;
@@ -220,7 +220,7 @@ public:
           emitAlert(EVT_HIGH_HUMIDITY_PROLONGED, now_ms, now_epoch, time_synced, s);
         }
       }
-    } else if (s.dht_valid && s.humidity_pct < HUMIDITY_DRY_MAX_PCT) {
+    } else if (s.dht_valid && s.humidity_pct <= HIGH_HUMIDITY_PROLONGED_RST_PCT) {
       _high_hum_tracking             = false;
       _high_hum_alert_sent_in_streak = false;
     }
@@ -365,13 +365,21 @@ public:
   }
 
   // Chuyển chế độ Auto / Manual rõ ràng từ Website (F06 - Mục 3.2)
+  // Khi bật chế độ Tự động (AUTO), tự động đưa cả đèn về chế độ Tự động theo LDR
   void commandSetControlMode(ControlMode new_mode,
                              uint32_t now_ms,
                              uint32_t now_epoch,
                              bool time_synced,
                              AeroDrySensors& sensorModule) {
-    if (_act.control_mode == new_mode) return;
+    const bool mode_changed = (_act.control_mode != new_mode);
+    const bool light_needs_auto = (new_mode == MODE_AUTO && _act.light_mode != MODE_AUTO);
+    if (!mode_changed && !light_needs_auto) return;
+
     _act.control_mode = new_mode;
+    if (new_mode == MODE_AUTO) {
+      _act.light_mode = MODE_AUTO;
+      _act.light_on = sensorModule.getSnapshot().is_dark;
+    }
     resetDryConfirmTimer();
     applyHardware();
 

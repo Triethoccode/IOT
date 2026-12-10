@@ -36,7 +36,7 @@ private:
 
 public:
   AeroDrySensors()
-    : _dht(PIN_DHT11, DHT11),
+    : _dht(PIN_DHT11, DHT22),
       _rain_adc_dry(RAIN_ADC_DRY_DEFAULT),
       _rain_adc_wet(RAIN_ADC_WET_DEFAULT),
       _light_dark_enter_pct(LIGHT_DARK_ENTER_PCT),

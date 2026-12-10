@@ -58,8 +58,9 @@ Dưới đây là bảng chân GPIO đã được cấu hình sẵn trong code `
 | **Relay Quạt sấy 5V** | **GPIO 16** | Tín hiệu IN (Relay kích mức LOW: LOW = Bật quạt, HIGH = Tắt) |
 | **Đèn LED Mái hiên** | **GPIO 5** | Cực dương qua trở 220Ω (HIGH = Sáng đèn) |
 | **Nút 1: Mở sào thủ công** | **GPIO 15** | Nút nhấn nối vào GND (Code dùng `INPUT_PULLUP`) |
-| **Nút 2: Thu sào thủ công** | **GPIO 2** | Nút nhấn nối vào GND (Code dùng `INPUT_PULLUP`) |
+| **Nút 2: Thu sào thủ công** | **GPIO 18** | Nút nhấn nối vào GND (Code dùng `INPUT_PULLUP`) |
 | **Nút 3: Reset mẻ phơi mới** | **GPIO 33** | Nút nhấn nối vào GND (Code dùng `INPUT_PULLUP`) |
+| **Nút 4: Bật/tắt quạt sấy** | **GPIO 19** | Nút nhấn nối vào GND (Code dùng `INPUT_PULLUP`, nhấn đảo trạng thái) |
 | **Màn hình LCD1602 I2C** | **SDA = GPIO 21**<br>**SCL = GPIO 22** | Module I2C (Địa chỉ mặc định: `0x27`, nguồn 5V) |
 
 ---

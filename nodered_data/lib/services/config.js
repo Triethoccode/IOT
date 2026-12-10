@@ -60,4 +60,16 @@ module.exports = {
     maxRetries: Number(process.env.NOTIFY_MAX_RETRIES || 3),
     retryDelayMs: Number(process.env.NOTIFY_RETRY_DELAY_MS || 2000),
   },
+
+  thingspeak: {
+    apiBaseUrl: process.env.THINGSPEAK_API_BASE_URL || 'https://api.thingspeak.com',
+    webBaseUrl: process.env.THINGSPEAK_WEB_BASE_URL || 'https://thingspeak.com',
+    channelId: String(process.env.THINGSPEAK_CHANNEL_ID || '').trim(),
+    writeApiKey: String(process.env.THINGSPEAK_WRITE_API_KEY || '').trim(),
+    readApiKey: String(process.env.THINGSPEAK_READ_API_KEY || '').trim(),
+    // Giới hạn ThingSpeak Free là 15 giây/lần ghi -> mặc định 16000ms để an toàn không bị drop
+    pushIntervalMs: Math.max(15000, Number(process.env.THINGSPEAK_PUSH_INTERVAL_MS || 16000)),
+    pollIntervalSec: 15,
+    allowSimulation: String(process.env.THINGSPEAK_ALLOW_SIM || 'false').toLowerCase() === 'true',
+  },
 };

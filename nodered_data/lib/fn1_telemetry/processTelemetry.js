@@ -133,6 +133,14 @@ function processTelemetry(msg, flow, global, node, nowMs = Date.now()) {
         }
       } catch (_) {}
     }
+
+    // [ThingSpeak] Đẩy 5 fields lên ThingSpeak Cloud theo chu kỳ riêng (mặc định 16s >= giới hạn 15s Free)
+    try {
+      const backend = global && global.get ? global.get('aeroDryBackend') : null;
+      if (backend && backend.thingspeakService && typeof backend.thingspeakService.pushTelemetry === 'function') {
+        Promise.resolve(backend.thingspeakService.pushTelemetry(data, nowMs)).catch(() => {});
+      }
+    } catch (_) {}
   }
 
   const formattedPayload = {

@@ -48,6 +48,18 @@ if (!telemetry.func.includes('IGNORE_SIMULATION_AT_REAL_INPUT')) {
     .replace('data.rack_state ?? 1','data.rack_state ?? 0').replace('data.rssi ?? -58','data.rssi ?? null')
     .replace('data.ip || "192.168.1.108"','data.ip || "—"');
 }
+const alertNode = find('fn_emergency_alert');
+if (alertNode) {
+  if (Array.isArray(alertNode.wires) && Array.isArray(alertNode.wires[0]) && !alertNode.wires[0].includes('ui_stitch_webapp')) {
+    alertNode.wires[0].push('ui_stitch_webapp');
+  }
+  if (!alertNode.func.includes('kind: "device_alert"')) {
+    alertNode.func = alertNode.func.replace(
+      'status: notificationHandledByBackend ? "DISPATCHED_VIA_BACKEND_SERVICE" : "STANDALONE_READY",',
+      'kind: "device_alert",\n        status: notificationHandledByBackend ? "DISPATCHED_VIA_BACKEND_SERVICE" : "STANDALONE_READY",\n        humidity_pct: alert.sensors && alert.sensors.humidity_pct !== undefined ? alert.sensors.humidity_pct : null,'
+    );
+  }
+}
 const ui = find('ui_stitch_webapp');
 ui.wires = [[gatewayId]]; ui.resendOnRefresh = false;
 let html = ui.format.replace(/<script>[\s\S]*?<\/script>\s*$/, '');
@@ -63,7 +75,251 @@ if (!html.includes('id="ad-command-status"')) {
   // SVG charts in the design are placeholders, not historical device data.
   html = html.replace(/(<svg viewBox="0 0 500[\s\S]*?<\/svg>)/g, '<p>Lịch sử: chờ kết nối dữ liệu W19 từ backend.</p>');
 }
+// 1. Ensure Tech Google Fonts (Space Grotesk + Be Vietnam Pro + JetBrains Mono) & Chart.js CDN
+const techFontLink = '<link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;600;700;800&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet" />';
+html = html.replace(/<link href="https:\/\/fonts\.googleapis\.com\/css2\?family=Inter[^"]*" rel="stylesheet" \/>/, techFontLink);
+if (!html.includes('Space+Grotesk')) {
+  html = html.replace('<style>', techFontLink + '\n<style>');
+}
+if (!html.includes('chart.umd.min.js')) {
+  html = html.replace('<style>', '<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script>\n\n<style>');
+}
+// 1b. Inject Tech Typography, larger legible font scale & Chart Skeleton styles (no logic change)
+const techThemeCss = `/* AERODRY_TECH_THEME_START */
+  #aerodry-stitch-app {
+    font-family: 'Be Vietnam Pro', 'Space Grotesk', -apple-system, BlinkMacSystemFont, sans-serif !important;
+    font-size: 15px;
+    line-height: 1.5;
+  }
+  #aerodry-stitch-app h1,
+  #aerodry-stitch-app h2,
+  #aerodry-stitch-app h3,
+  #aerodry-stitch-app .ad-brand-name,
+  #aerodry-stitch-app .ad-card-title {
+    font-family: 'Space Grotesk', 'Be Vietnam Pro', sans-serif !important;
+    letter-spacing: -0.02em;
+  }
+  #aerodry-stitch-app .ad-brand-name { font-size: 19px !important; }
+  #aerodry-stitch-app .ad-card-title { font-size: 16.5px !important; }
+  #aerodry-stitch-app .ad-btn-chip { font-size: 13.5px !important; padding: 8px 14px !important; }
+  #aerodry-stitch-app .ad-badge { font-size: 12.5px !important; padding: 5px 11px !important; }
+  #aerodry-stitch-app .ad-info-row { font-size: 14px !important; }
+  #aerodry-stitch-app .ad-btn-primary,
+  #aerodry-stitch-app .ad-btn-secondary { font-size: 15px !important; }
+  #aerodry-stitch-app .ad-sim-btn { font-size: 13px !important; padding: 11px 8px !important; }
+  #aerodry-stitch-app .ad-switch-row > div > div > div:first-child { font-size: 14.5px !important; }
+  #aerodry-stitch-app .ad-switch-row > div > div > div:last-child { font-size: 12.5px !important; }
+  #aerodry-stitch-app .ad-chart-skeleton {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    gap: 5px;
+    padding: 10px 12px 8px;
+    background: var(--bg-card);
+    border-radius: 14px;
+    z-index: 2;
+  }
+  #aerodry-stitch-app .ad-skel-plot {
+    flex: 1;
+    display: flex;
+    align-items: stretch;
+    gap: 8px;
+    min-height: 0;
+  }
+  #aerodry-stitch-app .ad-skel-yaxis {
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    font-family: 'JetBrains Mono', monospace !important;
+    font-size: 11px;
+    font-weight: 600;
+    line-height: 1;
+    color: var(--text-muted) !important;
+    min-width: 42px;
+    text-align: right;
+    padding: 2px 0;
+    user-select: none;
+  }
+  #aerodry-stitch-app .ad-skel-yaxis.right {
+    text-align: left;
+  }
+  #aerodry-stitch-app .ad-skel-grid {
+    flex: 1;
+    position: relative;
+    display: flex;
+    align-items: flex-end;
+    gap: 10px;
+    padding: 0;
+    border-left: 1px solid var(--border);
+    border-bottom: 1px solid var(--border);
+    overflow: hidden;
+  }
+  #aerodry-stitch-app .ad-skel-grid.bars {
+    padding: 12px 14px 0;
+    background-image: repeating-linear-gradient(
+      to bottom,
+      var(--border) 0px,
+      var(--border) 1px,
+      transparent 1px,
+      transparent 16.66%
+    );
+  }
+  #aerodry-stitch-app .ad-skel-grid .ad-skeleton-bar {
+    flex: 1;
+    background: var(--accent-soft) !important;
+    border-radius: 6px 6px 2px 2px;
+    border-top: 3px solid var(--accent);
+  }
+  #aerodry-stitch-app .ad-skel-svg {
+    width: 100%;
+    height: 100%;
+    display: block;
+    animation: ad-pulse 2.2s ease-in-out infinite;
+  }
+  #aerodry-stitch-app .ad-skel-xaxis {
+    display: flex;
+    justify-content: space-between;
+    padding: 0 50px;
+    font-family: 'JetBrains Mono', monospace !important;
+    font-size: 10.5px;
+    font-weight: 600;
+    color: var(--text-muted) !important;
+    user-select: none;
+  }
+  #aerodry-stitch-app .ad-skel-label {
+    position: absolute;
+    top: 10px;
+    right: 10px;
+    padding: 4px 10px;
+    border-radius: 999px;
+    background: var(--bg-well) !important;
+    border: 1px solid var(--border);
+    font-size: 11.5px;
+    font-weight: 600;
+    color: var(--text-secondary) !important;
+    white-space: nowrap;
+  }
+  /* AERODRY_TECH_THEME_END */`;
+if (html.includes('/* AERODRY_TECH_THEME_START */')) {
+  html = html.replace(/\/\* AERODRY_TECH_THEME_START \*\/[\s\S]*?\/\* AERODRY_TECH_THEME_END \*\//, techThemeCss);
+} else {
+  html = html.replace('</style>', '\n  ' + techThemeCss + '\n</style>');
+}
+// 1c. Trim verbose/config-heavy static copy on dashboard cards (preserve all IDs & logic)
+html = html
+  .replace('>RSSI từ thiết bị</span>', '>WiFi</span>')
+  .replace('>Chưa nhận heartbeat</span>', '>Offline</span>')
+  .replace('>Tự động theo thời tiết</div>', '>Chế độ tự động</div>')
+  .replace('>Thử nghiệm thời tiết</div>', '>Chế độ mô phỏng</div>')
+  .replace('>Đẩy sào ra phơi</div>', '>Mở sào</div>')
+  .replace('>Thu sào vào mái hiên</div>', '>Thu sào</div>');
+// 2. Ensure Header Navigation buttons (chỉ hiện cho khách hàng, ẩn với Admin)
+const headerNavHtml = `<!-- AERODRY_HEADER_NAV_START -->
+          <button type="button" id="ad-nav-dashboard" class="ad-btn-chip" onclick="window.adSwitchView('dashboard')" style="background-color: var(--accent-soft) !important; color: var(--accent) !important; border-color: var(--accent); font-weight: 700;">
+            <span class="material-symbols-outlined" style="font-size: 18px; color: var(--accent) !important;">dashboard</span>
+            <span class="hide-sm">Điều khiển</span>
+          </button>
+          <button type="button" id="ad-nav-thingspeak" class="ad-btn-chip" onclick="window.adSwitchView('thingspeak')" style="font-weight: 600;">
+            <span class="material-symbols-outlined" style="font-size: 18px;">monitoring</span>
+            <span class="hide-sm">ThingSpeak</span>
+          </button>
+          <!-- AERODRY_HEADER_NAV_END -->`;
+if (html.includes('<!-- AERODRY_HEADER_NAV_START -->')) {
+  html = html.replace(/<!-- AERODRY_HEADER_NAV_START -->[\s\S]*?<!-- AERODRY_HEADER_NAV_END -->/, headerNavHtml);
+} else {
+  html = html.replace('<div class="ad-header-actions">', '<div class="ad-header-actions">\n          ' + headerNavHtml);
+}
+// 3. Inject Firestore Dashboard Charts section ONLY inside the Bottom Section (giữ nguyên 100% phần trên)
+const dashboardChartsHtml = fs.readFileSync(path.join(root, 'nodered_data/ui/dashboard-charts.html'), 'utf8').trim();
+if (html.includes('<!-- AERODRY_DASHBOARD_CHARTS_START -->')) {
+  html = html.replace(/<!-- AERODRY_DASHBOARD_CHARTS_START -->[\s\S]*?<!-- AERODRY_DASHBOARD_CHARTS_END -->/, dashboardChartsHtml);
+} else {
+  const bottomAnchor = /(<!-- BOTTOM SECTION: BIỂU ĐỒ 24 GIỜ[^\n]*-->\s*<!-- =+ -->\s*)<section class="ad-card">[\s\S]*?<\/section>/;
+  if (!bottomAnchor.test(html)) {
+    throw new Error('Build aborted: could not locate BOTTOM SECTION chart block in ui_stitch_webapp');
+  }
+  html = html.replace(bottomAnchor, '$1' + dashboardChartsHtml);
+}
+// 4. Inject dedicated ThingSpeak 15s Detail View (#view-thingspeak)
+const thingspeakViewHtml = fs.readFileSync(path.join(root, 'nodered_data/ui/thingspeak-view.html'), 'utf8').trim();
+if (html.includes('<!-- AERODRY_THINGSPEAK_VIEW_START -->')) {
+  html = html.replace(/<!-- AERODRY_THINGSPEAK_VIEW_START -->[\s\S]*?<!-- AERODRY_THINGSPEAK_VIEW_END -->/, thingspeakViewHtml);
+} else {
+  html = html.replace('<!-- Humidity Prolonged Fan Offer Dialog -->', thingspeakViewHtml + '\n\n  <!-- Humidity Prolonged Fan Offer Dialog -->');
+}
+// Safety guard: verify original dashboard controls AND new chart sections are all intact in HTML
+for (const requiredId of ['id="ad-sw-fan"', 'id="ad-sw-light"', 'id="ad-sw-auto"', 'id="ad-temp-val"', 'id="ad-sim-panel"', 'id="ad-timer-clock"', 'id="ad-chart-db-temphum"', 'id="view-thingspeak"']) {
+  if (!html.includes(requiredId)) {
+    throw new Error(`Build aborted: missing required UI element ${requiredId}`);
+  }
+}
 ui.format = html + '<script>\n' + fs.readFileSync(path.join(root,'nodered_data/ui/control.js'),'utf8') + '\n</script>\n';
+// Ensure W19 history endpoint also exposes gaps and drying_summary cleanly
+const histNode = find('fn_w19_query_history_24h');
+if (histNode && !histNode.func.includes('drying_summary:')) {
+  histNode.func = histNode.func
+    .replace('detected_gaps: (data.chart_24h && data.chart_24h.detected_gaps) || []', 'detected_gaps: (data.chart_24h && (data.chart_24h.gaps || data.chart_24h.detected_gaps)) || []')
+    .replace('summary: data.summary || null,', 'summary: data.summary || data.drying_summary || null,\n                drying_summary: data.drying_summary || null,');
+}
+// Upsert ThingSpeak Node-RED API endpoints (GET /api/thingspeak/feeds)
+upsert({
+  id: 'http_in_thingspeak_feeds',
+  type: 'http in',
+  name: 'GET /api/thingspeak/feeds',
+  url: '/api/thingspeak/feeds',
+  method: 'get',
+  upload: false,
+  swaggerDoc: '',
+  x: 180,
+  y: 2500,
+  wires: [['fn_thingspeak_feeds']]
+});
+upsert({
+  id: 'fn_thingspeak_feeds',
+  type: 'function',
+  name: 'Đọc dữ liệu ThingSpeak Cloud (5 Fields)',
+  outputs: 1,
+  func: `const results = Number(msg.req?.query?.results || 60);
+const backend = global.get("aeroDryBackend");
+if (!backend || typeof backend.getThingSpeakFeeds !== "function") {
+    msg.statusCode = 503;
+    msg.payload = { ok: false, configured: false, message: "ThingSpeak backend chưa sẵn sàng." };
+    return msg;
+}
+backend.getThingSpeakFeeds({ results })
+    .then(data => {
+        msg.statusCode = 200;
+        msg.payload = data;
+        node.send(msg);
+        node.done();
+    })
+    .catch(err => {
+        msg.statusCode = 500;
+        msg.payload = { ok: false, configured: true, message: err.message, feeds: [] };
+        node.send(msg);
+        node.done();
+    });
+return;`,
+  x: 490,
+  y: 2500,
+  wires: [['http_out_thingspeak_feeds']]
+});
+upsert({
+  id: 'http_out_thingspeak_feeds',
+  type: 'http response',
+  name: 'Trả về JSON ThingSpeak (HTTP 200)',
+  statusCode: '',
+  headers: {
+    'Content-Type': 'application/json; charset=utf-8',
+    'Cache-Control': 'no-store',
+    'Access-Control-Allow-Origin': '*'
+  },
+  x: 830,
+  y: 2500,
+  wires: []
+});
 upsert({ id: gatewayId, type:'function', name:'Linh W17: command / matchAck / heartbeat', outputs:4,
   func:'return global.get("aeroDryRoute")(global.get("aeroDryControl"), msg);',
   initialize:'global.get("aeroDryControl").reset();', finalize:'global.get("aeroDryControl").reset();',

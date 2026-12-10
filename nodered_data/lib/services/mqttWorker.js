@@ -5,10 +5,11 @@
 const defaultConfig = require('./config');
 
 class AeroDryMqttWorker {
-  constructor({ firestoreService, notificationService, historyQueryService, config = {} }) {
+  constructor({ firestoreService, notificationService, historyQueryService, thingspeakService = null, config = {} }) {
     this.firestoreService = firestoreService;
     this.notificationService = notificationService;
     this.historyQueryService = historyQueryService;
+    this.thingspeakService = thingspeakService;
     this.config = { ...defaultConfig, ...config };
     this.client = null;
   }
@@ -33,7 +34,11 @@ class AeroDryMqttWorker {
 
     if (topic.endsWith('/telemetry')) {
       const res = await this.firestoreService.handleTelemetry(payload, nowMs);
-      return { ok: true, type: 'TELEMETRY', ...res };
+      let thingspeak = null;
+      if (this.thingspeakService && typeof this.thingspeakService.pushTelemetry === 'function') {
+        thingspeak = await this.thingspeakService.pushTelemetry(payload, nowMs);
+      }
+      return { ok: true, type: 'TELEMETRY', ...res, thingspeak };
     }
 
     if (topic.endsWith('/session')) {

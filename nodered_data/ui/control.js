@@ -1,6 +1,6 @@
 /* Embedded into ui_stitch_webapp by scripts/build-control-flow.js. */
 (function(scope) {
-  const state = { online: false, authenticated: false, email: null, deviceId: 'esp32_01', pending: false, simulation: false,
+  const state = { online: false, authenticated: false, email: null, deviceId: 'esp32_01', activeView: 'dashboard', pending: false, simulation: false,
     temperature: null, humidity: null, rain_percent: null, light_percent: null, is_dark: null, drying_seconds: 0,
     rack_state: null, fan_active: false, light_active: false, control_mode: 'AUTO', light_mode: 'AUTO' };
   const root = document.getElementById('aerodry-stitch-app');
@@ -71,7 +71,12 @@
     root.querySelectorAll('.ad-theme-label').forEach(e => { e.textContent = dark ? 'Tối' : 'Sáng'; });
   }
 
-  window.adToggleTheme = () => { localStorage.setItem('aerodry_theme', root.classList.contains('dark-mode') ? 'light' : 'dark'); theme(); };
+  window.adToggleTheme = () => {
+    localStorage.setItem('aerodry_theme', root.classList.contains('dark-mode') ? 'light' : 'dark');
+    theme();
+    renderFirestoreCharts();
+    renderThingSpeakCharts();
+  };
   window.adTogglePw = (inputId = 'ad-login-password') => {
     const p = el(inputId);
     if (p) p.type = p.type === 'password' ? 'text' : 'password';
@@ -134,6 +139,7 @@
     state.authenticated = false;
     state.email = null;
     state.role = null;
+    state.activeView = 'dashboard';
     resetDeviceState();
     try {
       localStorage.removeItem('aerodry_user_email');
@@ -344,7 +350,7 @@
         window.adShowToast('Đã bắt đầu mẻ phơi mới (Bộ đếm về 00:00:00)', 'success');
       } else if (action === 'SET_DEMO_CONFIG') {
         state.demo_fast_dry = params.demo_fast_dry;
-        window.adShowToast(state.demo_fast_dry ? 'Demo: Chờ khô 10 giây' : 'Chuẩn: Chờ khô 180 giây', 'info');
+        window.adShowToast(state.demo_fast_dry ? 'Demo: Chờ khô 10 giây' : 'Chuẩn: Chờ khô 30 giây', 'info');
       }
       if (state.authenticated && state.online && action !== 'SET_MODE') {
         enqueueHardwareCommand(action, params, confirmed);
@@ -464,8 +470,9 @@
   };
 
   window.adConfirmFanTimer = () => {
-    if (state.rack_state === 1) {
-      state.rack_state = 0;
+    const needRetractFirst = state.rack_state === 1;
+    if (needRetractFirst) {
+      if (state.simulation) state.rack_state = 0;
       command('SET_ROD', { target: 'RETRACTED' });
     }
     const customMin = Number(el('ad-fan-custom-min')?.value || 0);
@@ -474,8 +481,12 @@
     fanTimerSeconds = totalSec;
     if (state.simulation) {
       state.fan_active = true;
+      command('SET_FAN', { state: 'ON' });
+    } else if (needRetractFirst) {
+      enqueueHardwareCommand('SET_FAN', { state: 'ON' });
+    } else {
+      command('SET_FAN', { state: 'ON' });
     }
-    command('SET_FAN', { state: 'ON' });
 
     if (el('ad-fan-timer-banner')) el('ad-fan-timer-banner').style.display = 'block';
     if (el('ad-fan-countdown')) text('ad-fan-countdown', formatHms(fanTimerSeconds));
@@ -715,26 +726,669 @@
     render();
   };
 
+  function triggerCsvDownload(csvText, filename) {
+    if (typeof document.createElement !== 'function') return;
+    const bom = '\uFEFF';
+    const encodedUri = 'data:text/csv;charset=utf-8,' + encodeURIComponent(bom + csvText);
+    const link = document.createElement('a');
+    link.setAttribute('href', encodedUri);
+    link.setAttribute('download', filename);
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+  }
+
   window.adExportCSV = () => {
-    window.adShowToast('Đang trích xuất dữ liệu lịch sử phiên phơi ra file CSV...', 'success');
+    const hist = firestoreHistoryData;
+    const sessions = (hist && Array.isArray(hist.session_logs)) ? hist.session_logs : [];
+    const points = (hist && hist.chart_24h && Array.isArray(hist.chart_24h.points))
+      ? hist.chart_24h.points.filter(p => !p.is_gap_marker)
+      : [];
+
+    if (sessions.length === 0 && points.length === 0) {
+      window.adShowToast('Chưa có dữ liệu lịch sử 24 giờ trong Firestore để xuất CSV.', 'info');
+      return;
+    }
+
     try {
-      const csvContent = "data:text/csv;charset=utf-8,Mã mẻ,Thời gian phơi (giây),Nhiệt độ TB,Độ ẩm TB,Trạng thái\n"
-        + "BATCH_01,1800,31.5,62,Hoàn thành\n"
-        + "BATCH_02,2400,29.8,68,Hoàn thành\n"
-        + "BATCH_03,900,28.0,88,Thu che mưa\n";
-      const encodedUri = encodeURI(csvContent);
-      const link = document.createElement("a");
-      link.setAttribute("href", encodedUri);
-      link.setAttribute("download", "AeroDry_History_" + new Date().toISOString().slice(0,10) + ".csv");
-      document.body.appendChild(link);
-      link.click();
-      link.remove();
-    } catch (_) {}
+      let csv = '';
+      if (sessions.length > 0) {
+        csv += 'Loại,Mã mẻ,Phiên,Bắt đầu,Kết thúc,Thời lượng (giây),Thời lượng (HH:MM:SS),Nguyên nhân\n';
+        for (const s of sessions) {
+          csv += [
+            'SESSION',
+            s.batch_id || '',
+            s.session_id ?? '',
+            s.start_time_iso || s.start_time || '',
+            s.end_time_iso || s.end_time || '',
+            s.duration_sec ?? 0,
+            s.duration_hms || formatHms(s.duration_sec || 0),
+            '"' + String(s.retract_reason_vi || s.retract_reason || '').replace(/"/g, '""') + '"'
+          ].join(',') + '\n';
+        }
+      }
+      if (points.length > 0) {
+        if (csv) csv += '\n';
+        csv += 'Loại,Thời gian (ISO),Nhiệt độ (°C),Độ ẩm (%),Mức mưa (%),Trạng thái sào\n';
+        for (const p of points) {
+          csv += [
+            'SAMPLE',
+            p.iso_time || (p.timestamp_ms ? new Date(p.timestamp_ms).toISOString() : ''),
+            p.temperature_c ?? '',
+            p.humidity_pct ?? '',
+            p.wet_percent ?? '',
+            p.rod_state || ''
+          ].join(',') + '\n';
+        }
+      }
+      triggerCsvDownload(csv, 'AeroDry_Firestore_24h_' + new Date().toISOString().slice(0, 10) + '.csv');
+      window.adShowToast('Đã xuất dữ liệu lịch sử Firestore ra file CSV!', 'success');
+    } catch (_) {
+      window.adShowToast('Không thể xuất file CSV trên trình duyệt này.', 'error');
+    }
   };
 
   function formatHms(seconds) {
     return [Math.floor(seconds/3600), Math.floor(seconds/60)%60, Math.floor(seconds)%60].map(n => String(n).padStart(2,'0')).join(':');
   }
+
+  function formatShortTime(isoOrMs) {
+    if (!isoOrMs) return '—';
+    const d = new Date(isoOrMs);
+    if (Number.isNaN(d.getTime())) return '—';
+    return d.toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+  }
+
+  function formatDateTimeVi(isoOrMs) {
+    if (!isoOrMs) return '—';
+    const d = new Date(isoOrMs);
+    if (Number.isNaN(d.getTime())) return '—';
+    return d.toLocaleString('vi-VN', {
+      day: '2-digit', month: '2-digit', year: 'numeric',
+      hour: '2-digit', minute: '2-digit', second: '2-digit'
+    });
+  }
+
+  function getChartColors() {
+    const dark = Boolean(root && root.classList && root.classList.contains('dark-mode'));
+    return {
+      text: dark ? '#94a3b8' : '#475569',
+      grid: dark ? 'rgba(148, 163, 184, 0.14)' : 'rgba(15, 23, 42, 0.08)',
+      tooltipBg: dark ? '#0f172a' : '#1e293b',
+      tooltipBorder: dark ? '#334155' : '#0f172a',
+    };
+  }
+
+  // =========================================================================
+  // FIRESTORE 24H CHARTS (MAIN DASHBOARD)
+  // =========================================================================
+  let firestoreHistoryData = null;
+  let dbTempHumChart = null;
+  let dbSessionsChart = null;
+  let firestoreRefreshTick = 0;
+
+  function renderFirestoreCharts() {
+    if (typeof Chart !== 'function' || !firestoreHistoryData) return;
+    const colors = getChartColors();
+    const points = (firestoreHistoryData.chart_24h && Array.isArray(firestoreHistoryData.chart_24h.points))
+      ? firestoreHistoryData.chart_24h.points
+      : [];
+    const sessions = Array.isArray(firestoreHistoryData.session_logs) ? firestoreHistoryData.session_logs : [];
+
+    // 1. Nhiệt độ & Độ ẩm 24h
+    const thCanvas = el('ad-chart-db-temphum');
+    const thEmpty = el('ad-chart-db-temphum-empty');
+    if (thCanvas && typeof thCanvas.getContext === 'function') {
+      const hasPoints = points.some(p => !p.is_gap_marker);
+      if (thEmpty) thEmpty.style.display = hasPoints ? 'none' : 'flex';
+      if (!hasPoints) {
+        if (el('ad-chart-db-temphum-empty-text')) {
+          text('ad-chart-db-temphum-empty-text', 'Chưa có dữ liệu 24h');
+        }
+        if (dbTempHumChart) { dbTempHumChart.destroy(); dbTempHumChart = null; }
+      } else {
+        const labels = points.map(p => formatShortTime(p.iso_time || p.timestamp_ms));
+        const tempData = points.map(p => p.is_gap_marker ? null : (p.temperature_c ?? null));
+        const humData = points.map(p => p.is_gap_marker ? null : (p.humidity_pct ?? null));
+        if (dbTempHumChart) dbTempHumChart.destroy();
+        dbTempHumChart = new Chart(thCanvas.getContext('2d'), {
+          type: 'line',
+          data: {
+            labels,
+            datasets: [
+              {
+                label: 'Nhiệt độ (°C)',
+                data: tempData,
+                yAxisID: 'yTemp',
+                borderColor: '#f97316',
+                backgroundColor: 'rgba(249, 115, 22, 0.12)',
+                borderWidth: 2.2,
+                pointRadius: points.length > 40 ? 0 : 2.5,
+                pointHoverRadius: 5,
+                tension: 0.3,
+                spanGaps: false,
+                fill: false
+              },
+              {
+                label: 'Độ ẩm (%)',
+                data: humData,
+                yAxisID: 'yHum',
+                borderColor: '#0284c7',
+                backgroundColor: 'rgba(2, 132, 199, 0.12)',
+                borderWidth: 2.2,
+                pointRadius: points.length > 40 ? 0 : 2.5,
+                pointHoverRadius: 5,
+                tension: 0.3,
+                spanGaps: false,
+                fill: true
+              }
+            ]
+          },
+          options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            animation: { duration: 250 },
+            interaction: { mode: 'index', intersect: false },
+            plugins: {
+              legend: { display: false },
+              tooltip: { backgroundColor: colors.tooltipBg, borderColor: colors.tooltipBorder, borderWidth: 1 }
+            },
+            scales: {
+              x: { ticks: { color: colors.text, maxTicksLimit: 10, font: { size: 11 } }, grid: { color: colors.grid } },
+              yTemp: {
+                type: 'linear', position: 'left', min: 15, max: 50,
+                ticks: { stepSize: 5, color: '#f97316', font: { size: 11 }, callback: v => v + '°C' },
+                grid: { color: colors.grid }
+              },
+              yHum: {
+                type: 'linear', position: 'right', min: 0, max: 100,
+                ticks: { stepSize: 10, color: '#0284c7', font: { size: 11 }, callback: v => v + '%' },
+                grid: { drawOnChartArea: false }
+              }
+            }
+          }
+        });
+      }
+    }
+
+    // 2. Thời lượng các đợt phơi (Phút)
+    const sesCanvas = el('ad-chart-db-sessions');
+    const sesEmpty = el('ad-chart-db-sessions-empty');
+    if (sesCanvas && typeof sesCanvas.getContext === 'function') {
+      const recent = sessions.slice(0, 12).reverse();
+      if (sesEmpty) sesEmpty.style.display = recent.length > 0 ? 'none' : 'flex';
+      if (recent.length === 0) {
+        if (el('ad-chart-db-sessions-empty-text')) {
+          text('ad-chart-db-sessions-empty-text', 'Chưa có phiên phơi');
+        }
+        if (dbSessionsChart) { dbSessionsChart.destroy(); dbSessionsChart = null; }
+      } else {
+        const labels = recent.map((s, idx) => s.batch_id ? `${s.batch_id}#${s.session_id || (idx + 1)}` : `Phiên ${idx + 1}`);
+        const mins = recent.map(s => Math.round((Number(s.duration_sec || 0) / 60) * 10) / 10);
+        if (dbSessionsChart) dbSessionsChart.destroy();
+        dbSessionsChart = new Chart(sesCanvas.getContext('2d'), {
+          type: 'bar',
+          data: {
+            labels,
+            datasets: [{
+              label: 'Thời lượng (phút)',
+              data: mins,
+              backgroundColor: 'rgba(2, 132, 199, 0.72)',
+              borderColor: '#0284c7',
+              borderWidth: 1,
+              borderRadius: 6,
+              maxBarThickness: 34
+            }]
+          },
+          options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            animation: { duration: 250 },
+            plugins: {
+              legend: { display: false },
+              tooltip: {
+                backgroundColor: colors.tooltipBg,
+                callbacks: {
+                  afterLabel: (ctx) => {
+                    const s = recent[ctx.dataIndex];
+                    if (!s) return '';
+                    const reason = s.retract_reason_vi || s.retract_reason || '';
+                    return reason ? 'Lý do: ' + reason : '';
+                  }
+                }
+              }
+            },
+            scales: {
+              x: { ticks: { color: colors.text, font: { size: 10.5 } }, grid: { display: false } },
+              y: { beginAtZero: true, ticks: { maxTicksLimit: 8, color: colors.text, font: { size: 11 }, callback: v => v + 'p' }, grid: { color: colors.grid } }
+            }
+          }
+        });
+      }
+    }
+  }
+
+  window.adLoadFirestoreHistory = async function(showToastOnSuccess = false) {
+    if (typeof fetch !== 'function') return;
+    const deviceId = state.deviceId || 'esp32_01';
+    try {
+      const res = await fetch('/api/history/24h?device_id=' + encodeURIComponent(deviceId) + '&hours=24');
+      const data = await res.json();
+      if (!data || !data.ok) return;
+      firestoreHistoryData = data;
+
+      const sampleCount = (data.chart_24h && data.chart_24h.sample_count) || 0;
+      text('ad-hist-source-badge', `${sampleCount} mẫu`);
+
+      const totalSec = data.drying_summary?.total_drying_sec_in_24h
+        ?? (Array.isArray(data.session_logs) ? data.session_logs.reduce((a, s) => a + Number(s.duration_sec || 0), 0) : 0);
+      text('ad-hist-total-drying', '24h: ' + (data.drying_summary?.formatted_total_in_24h || formatHms(totalSec)));
+
+      const gaps = (data.chart_24h && data.chart_24h.detected_gaps) || [];
+      const gapNote = el('ad-hist-gap-note');
+      if (gapNote) {
+        if (gaps.length > 0) {
+          gapNote.style.display = 'block';
+          gapNote.textContent = `${gaps.length} khoảng mất kết nối`;
+        } else {
+          gapNote.style.display = 'none';
+        }
+      }
+
+      renderFirestoreCharts();
+      if (showToastOnSuccess) {
+        window.adShowToast('Đã cập nhật biểu đồ 24h!', 'success');
+      }
+    } catch (_) {
+      text('ad-hist-source-badge', 'Offline');
+    }
+  };
+
+  // =========================================================================
+  // THINGSPEAK CLOUD ANALYTICS (15S POLLING VIA NODE-RED)
+  // =========================================================================
+  let thingspeakData = null;
+  let thingspeakChartMode = 'chartjs';
+  let tsCountdownSec = 15;
+  let tsLoading = false;
+  let tsTempHumChart = null;
+  let tsRainLightChart = null;
+  let tsDryingChart = null;
+
+  function formatTsValue(val, unit) {
+    if (val === null || val === undefined) return '—';
+    return Number(val).toFixed(unit === '°C' ? 1 : (Number.isInteger(Number(val)) ? 0 : 1)) + (unit ? ' ' + unit : '');
+  }
+
+  function renderThingSpeakCharts() {
+    if (typeof Chart !== 'function' || !thingspeakData) return;
+    const feeds = Array.isArray(thingspeakData.feeds) ? thingspeakData.feeds : [];
+    const hasFeeds = feeds.length > 0;
+    for (const emptyId of ['ad-ts-chart-temphum-empty', 'ad-ts-chart-rainlight-empty', 'ad-ts-chart-drying-empty']) {
+      if (el(emptyId)) el(emptyId).style.display = hasFeeds ? 'none' : 'flex';
+    }
+    if (!hasFeeds) {
+      if (tsTempHumChart) { tsTempHumChart.destroy(); tsTempHumChart = null; }
+      if (tsRainLightChart) { tsRainLightChart.destroy(); tsRainLightChart = null; }
+      if (tsDryingChart) { tsDryingChart.destroy(); tsDryingChart = null; }
+      return;
+    }
+    const fields = (thingspeakData.channel && Array.isArray(thingspeakData.channel.fields)) ? thingspeakData.channel.fields : [];
+    const fieldLabel = (idx, fallback) => (fields[idx] && fields[idx].name) ? fields[idx].name : fallback;
+    const colors = getChartColors();
+
+    const labels = feeds.map(f => formatShortTime(f.created_at || f.timestamp_ms));
+    const commonTooltip = {
+      backgroundColor: colors.tooltipBg,
+      borderColor: colors.tooltipBorder,
+      borderWidth: 1,
+      callbacks: {
+        title: (items) => {
+          if (!items || !items.length) return '';
+          const f = feeds[items[0].dataIndex];
+          return f ? `Entry #${f.entry_id} · ${formatDateTimeVi(f.created_at)}` : '';
+        }
+      }
+    };
+
+    // 1. Field 1 (Nhiệt độ) & Field 2 (Độ ẩm)
+    const c1 = el('ad-ts-chart-temphum');
+    if (c1 && typeof c1.getContext === 'function') {
+      if (tsTempHumChart) tsTempHumChart.destroy();
+      tsTempHumChart = new Chart(c1.getContext('2d'), {
+        type: 'line',
+        data: {
+          labels,
+          datasets: [
+            {
+              label: `Field 1: ${fieldLabel(0, 'Nhiệt độ (°C)')}`,
+              data: feeds.map(f => f.field1),
+              yAxisID: 'yTemp',
+              borderColor: '#f97316',
+              backgroundColor: 'rgba(249, 115, 22, 0.14)',
+              borderWidth: 2.4,
+              pointRadius: feeds.length > 50 ? 1.5 : 3,
+              pointHoverRadius: 5,
+              tension: 0.28,
+              spanGaps: false
+            },
+            {
+              label: `Field 2: ${fieldLabel(1, 'Độ ẩm (%)')}`,
+              data: feeds.map(f => f.field2),
+              yAxisID: 'yHum',
+              borderColor: '#0284c7',
+              backgroundColor: 'rgba(2, 132, 199, 0.12)',
+              borderWidth: 2.4,
+              pointRadius: feeds.length > 50 ? 1.5 : 3,
+              pointHoverRadius: 5,
+              tension: 0.28,
+              spanGaps: false,
+              fill: true
+            }
+          ]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          animation: { duration: 250 },
+          interaction: { mode: 'index', intersect: false },
+          plugins: {
+            legend: { labels: { color: colors.text, font: { size: 11.5, weight: '600' } } },
+            tooltip: commonTooltip
+          },
+          scales: {
+            x: { ticks: { color: colors.text, maxTicksLimit: 12, font: { size: 11 } }, grid: { color: colors.grid } },
+            yTemp: {
+              type: 'linear', position: 'left', min: 15, max: 50,
+              ticks: { stepSize: 5, color: '#f97316', font: { size: 11 }, callback: v => v + '°C' },
+              grid: { color: colors.grid }
+            },
+            yHum: {
+              type: 'linear', position: 'right', min: 0, max: 100,
+              ticks: { stepSize: 10, color: '#0284c7', font: { size: 11 }, callback: v => v + '%' },
+              grid: { drawOnChartArea: false }
+            }
+          }
+        }
+      });
+    }
+
+    // 2. Field 3 (Mức mưa) & Field 4 (Ánh sáng)
+    const c2 = el('ad-ts-chart-rainlight');
+    if (c2 && typeof c2.getContext === 'function') {
+      if (tsRainLightChart) tsRainLightChart.destroy();
+      tsRainLightChart = new Chart(c2.getContext('2d'), {
+        type: 'line',
+        data: {
+          labels,
+          datasets: [
+            {
+              label: `Field 3: ${fieldLabel(2, 'Mức mưa (%)')}`,
+              data: feeds.map(f => f.field3),
+              borderColor: '#06b6d4',
+              backgroundColor: 'rgba(6, 182, 212, 0.16)',
+              borderWidth: 2.2,
+              pointRadius: feeds.length > 50 ? 1.5 : 3,
+              tension: 0.25,
+              spanGaps: false,
+              fill: true
+            },
+            {
+              label: `Field 4: ${fieldLabel(3, 'Ánh sáng (%)')}`,
+              data: feeds.map(f => f.field4),
+              borderColor: '#f59e0b',
+              backgroundColor: 'rgba(245, 158, 11, 0.12)',
+              borderWidth: 2.2,
+              pointRadius: feeds.length > 50 ? 1.5 : 3,
+              tension: 0.25,
+              spanGaps: false,
+              fill: true
+            }
+          ]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          animation: { duration: 250 },
+          interaction: { mode: 'index', intersect: false },
+          plugins: {
+            legend: { labels: { color: colors.text, font: { size: 11.5, weight: '600' } } },
+            tooltip: commonTooltip
+          },
+          scales: {
+            x: { ticks: { color: colors.text, maxTicksLimit: 10, font: { size: 11 } }, grid: { color: colors.grid } },
+            y: { min: 0, max: 100, ticks: { stepSize: 20, color: colors.text, font: { size: 11 }, callback: v => v + '%' }, grid: { color: colors.grid } }
+          }
+        }
+      });
+    }
+
+    // 3. Field 5 (Thời gian phơi)
+    const c3 = el('ad-ts-chart-drying');
+    if (c3 && typeof c3.getContext === 'function') {
+      if (tsDryingChart) tsDryingChart.destroy();
+      tsDryingChart = new Chart(c3.getContext('2d'), {
+        type: 'line',
+        data: {
+          labels,
+          datasets: [
+            {
+              label: `Field 5: ${fieldLabel(4, 'Thời gian phơi (phút)')}`,
+              data: feeds.map(f => f.field5),
+              borderColor: '#10b981',
+              backgroundColor: 'rgba(16, 185, 129, 0.16)',
+              borderWidth: 2.4,
+              pointRadius: feeds.length > 50 ? 1.5 : 3,
+              tension: 0.2,
+              spanGaps: false,
+              fill: true
+            }
+          ]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          animation: { duration: 250 },
+          interaction: { mode: 'index', intersect: false },
+          plugins: {
+            legend: { labels: { color: colors.text, font: { size: 11.5, weight: '600' } } },
+            tooltip: commonTooltip
+          },
+          scales: {
+            x: { ticks: { color: colors.text, maxTicksLimit: 10, font: { size: 11 } }, grid: { color: colors.grid } },
+            y: { beginAtZero: true, ticks: { maxTicksLimit: 8, color: colors.text, font: { size: 11 }, callback: v => v + 'p' }, grid: { color: colors.grid } }
+          }
+        }
+      });
+    }
+  }
+
+  function renderThingSpeakIframes() {
+    const grid = el('ad-ts-iframe-grid');
+    if (!grid || !thingspeakData || !Array.isArray(thingspeakData.chart_urls)) return;
+    let html = '';
+    for (const item of thingspeakData.chart_urls) {
+      html += `
+        <div class="ad-well" style="display: flex; flex-direction: column; gap: 8px; padding: 12px;">
+          <div style="display: flex; align-items: center; justify-content: space-between;">
+            <span style="font-size: 13px; font-weight: 700;">Field ${item.index}: ${item.title}</span>
+            <span class="mono" style="font-size: 11px; color: var(--text-muted);">${item.field}</span>
+          </div>
+          <iframe src="${item.iframe_url}" style="width: 100%; height: 260px; border: 1px solid var(--border); border-radius: 10px; background: #ffffff;" loading="lazy"></iframe>
+        </div>
+      `;
+    }
+    grid.innerHTML = html;
+  }
+
+  window.adSetThingSpeakChartMode = function(mode) {
+    thingspeakChartMode = mode === 'iframe' ? 'iframe' : 'chartjs';
+    const isChartJs = thingspeakChartMode === 'chartjs';
+    if (el('ad-ts-panel-chartjs')) el('ad-ts-panel-chartjs').style.display = isChartJs ? 'flex' : 'none';
+    if (el('ad-ts-panel-iframe')) el('ad-ts-panel-iframe').style.display = isChartJs ? 'none' : 'block';
+
+    const btnC = el('ad-ts-mode-chartjs');
+    const btnI = el('ad-ts-mode-iframe');
+    if (btnC && btnC.style) {
+      btnC.style.borderColor = isChartJs ? 'var(--accent)' : 'var(--border)';
+      btnC.style.backgroundColor = isChartJs ? 'var(--accent-soft)' : 'transparent';
+      btnC.style.color = isChartJs ? 'var(--accent)' : 'var(--text-secondary)';
+      btnC.style.fontWeight = isChartJs ? '700' : '600';
+    }
+    if (btnI && btnI.style) {
+      btnI.style.borderColor = !isChartJs ? 'var(--accent)' : 'var(--border)';
+      btnI.style.backgroundColor = !isChartJs ? 'var(--accent-soft)' : 'transparent';
+      btnI.style.color = !isChartJs ? 'var(--accent)' : 'var(--text-secondary)';
+      btnI.style.fontWeight = !isChartJs ? '700' : '600';
+    }
+    if (!isChartJs) {
+      renderThingSpeakIframes();
+    } else {
+      renderThingSpeakCharts();
+    }
+  };
+
+  window.adRenderThingSpeakTable = function() {
+    const tbody = el('ad-ts-table-body');
+    if (!tbody) return;
+    const allFeeds = (thingspeakData && Array.isArray(thingspeakData.feeds)) ? [...thingspeakData.feeds].reverse() : [];
+    const q = (el('ad-ts-table-search')?.value || '').trim().toLowerCase();
+
+    const filtered = q
+      ? allFeeds.filter(f => {
+          const entryMatch = String(f.entry_id || '').includes(q);
+          const timeMatch = formatDateTimeVi(f.created_at).toLowerCase().includes(q) || String(f.created_at || '').toLowerCase().includes(q);
+          const statusMatch = String(f.status || '').toLowerCase().includes(q);
+          return entryMatch || timeMatch || statusMatch;
+        })
+      : allFeeds;
+
+    text('ad-ts-table-count', `${filtered.length} dòng`);
+
+    if (filtered.length === 0) {
+      tbody.innerHTML = '<tr><td colspan="8" style="padding: 28px; text-align: center; color: var(--text-muted);">Chưa có bản ghi</td></tr>';
+      return;
+    }
+
+    let rows = '';
+    for (const f of filtered) {
+      rows += `
+        <tr style="border-bottom: 1px solid var(--border);">
+          <td class="mono" style="padding: 9px 12px; font-weight: 700; color: var(--accent) !important;">#${f.entry_id}</td>
+          <td class="mono" style="padding: 9px 12px; color: var(--text-secondary); white-space: nowrap;">${formatDateTimeVi(f.created_at)}</td>
+          <td class="mono" style="padding: 9px 12px; font-weight: 600;">${formatTsValue(f.field1, '°C')}</td>
+          <td class="mono" style="padding: 9px 12px; font-weight: 600;">${formatTsValue(f.field2, '%')}</td>
+          <td class="mono" style="padding: 9px 12px; font-weight: 600;">${formatTsValue(f.field3, '%')}</td>
+          <td class="mono" style="padding: 9px 12px; font-weight: 600;">${formatTsValue(f.field4, '%')}</td>
+          <td class="mono" style="padding: 9px 12px; font-weight: 600;">${formatTsValue(f.field5, 'phút')}</td>
+          <td style="padding: 9px 12px; color: var(--text-muted); font-size: 12px;">${f.status || '—'}</td>
+        </tr>
+      `;
+    }
+    tbody.innerHTML = rows;
+  };
+
+  window.adRefreshThingSpeak = async function(manual = false) {
+    if (typeof fetch !== 'function' || tsLoading) return;
+    tsLoading = true;
+    tsCountdownSec = 15;
+    text('ad-ts-countdown', '15s');
+
+    const results = Number(el('ad-ts-results')?.value || 60);
+    try {
+      const res = await fetch('/api/thingspeak/feeds?results=' + encodeURIComponent(results));
+      const data = await res.json();
+      thingspeakData = data;
+
+      if (!data || !data.ok) {
+        text('ad-ts-status-badge', 'Mất kết nối');
+        if (manual) window.adShowToast(data?.message || 'Không thể tải dữ liệu từ ThingSpeak.', 'error');
+        return;
+      }
+
+      const ch = data.channel || {};
+      const latest = data.latest || null;
+      const fields = Array.isArray(ch.fields) ? ch.fields : [];
+
+      text('ad-ts-status-badge', 'Live · 15s');
+      text('ad-ts-channel-id', '#' + (ch.id ?? '—'));
+      text('ad-ts-channel-name', ch.name || 'ThingSpeak');
+      text('ad-ts-last-entry', String(ch.last_entry_id ?? 0));
+      text('ad-ts-feed-count', `${data.feed_count || 0} mẫu`);
+      text('ad-ts-latest-time', latest ? formatDateTimeVi(latest.created_at) : '—');
+      text('ad-ts-latest-status', latest ? (latest.status || `#${latest.entry_id}`) : 'Chưa có bản ghi');
+
+      const openLink = el('ad-ts-open-channel');
+      if (openLink && data.channel_url) openLink.href = data.channel_url;
+
+      const fieldUnits = ['°C', '%', '%', '%', 'phút'];
+      for (let i = 0; i < 5; i++) {
+        const meta = fields[i];
+        if (meta && meta.name) text(`ad-ts-f${i + 1}-name`, meta.name);
+        const val = latest ? latest[`field${i + 1}`] : null;
+        text(`ad-ts-f${i + 1}-val`, formatTsValue(val, fieldUnits[i]));
+      }
+
+      if (el('ad-ts-empty-banner')) {
+        el('ad-ts-empty-banner').style.display = (data.feed_count || 0) === 0 ? 'block' : 'none';
+      }
+
+      if (thingspeakChartMode === 'iframe') {
+        renderThingSpeakIframes();
+      } else {
+        renderThingSpeakCharts();
+      }
+      window.adRenderThingSpeakTable();
+
+      if (manual) {
+        window.adShowToast(`Đã đồng bộ ${data.feed_count || 0} bản ghi từ ThingSpeak Channel #${ch.id}!`, 'success');
+      }
+    } catch (_) {
+      text('ad-ts-status-badge', 'Mất kết nối Node-RED');
+      if (manual) window.adShowToast('Lỗi kết nối tới API /api/thingspeak/feeds trên Node-RED.', 'error');
+    } finally {
+      tsLoading = false;
+    }
+  };
+
+  window.adExportThingSpeakCSV = function() {
+    const feeds = (thingspeakData && Array.isArray(thingspeakData.feeds)) ? thingspeakData.feeds : [];
+    if (feeds.length === 0) {
+      window.adShowToast('Channel ThingSpeak chưa có bản ghi nào để xuất CSV.', 'info');
+      return;
+    }
+    try {
+      const ch = thingspeakData.channel || {};
+      const fields = Array.isArray(ch.fields) ? ch.fields : [];
+      const header = [
+        'entry_id',
+        'created_at',
+        fields[0]?.name || 'field1',
+        fields[1]?.name || 'field2',
+        fields[2]?.name || 'field3',
+        fields[3]?.name || 'field4',
+        fields[4]?.name || 'field5',
+        'status'
+      ].join(',');
+      let csv = header + '\n';
+      for (const f of feeds) {
+        csv += [
+          f.entry_id ?? '',
+          f.created_at || '',
+          f.field1 ?? '',
+          f.field2 ?? '',
+          f.field3 ?? '',
+          f.field4 ?? '',
+          f.field5 ?? '',
+          '"' + String(f.status || '').replace(/"/g, '""') + '"'
+        ].join(',') + '\n';
+      }
+      triggerCsvDownload(csv, `AeroDry_ThingSpeak_${ch.id || 'channel'}_${new Date().toISOString().slice(0, 10)}.csv`);
+      window.adShowToast('Đã xuất dữ liệu Database ThingSpeak ra file CSV!', 'success');
+    } catch (_) {
+      window.adShowToast('Không thể xuất CSV ThingSpeak.', 'error');
+    }
+  };
 
   
   // =========================================================================
@@ -744,23 +1398,22 @@
   let currentProvDevices = [];
 
   window.adSwitchView = function(viewName) {
-    const isDash = viewName === 'dashboard';
-    if (el('view-dashboard')) el('view-dashboard').style.display = isDash ? 'block' : 'none';
-    if (el('view-admin')) el('view-admin').style.display = isDash ? 'none' : 'block';
-
-    if (el('ad-nav-dashboard')) {
-      el('ad-nav-dashboard').style.backgroundColor = isDash ? 'var(--accent-soft)' : 'transparent';
-      el('ad-nav-dashboard').style.color = isDash ? 'var(--accent)' : 'var(--text-secondary)';
-      el('ad-nav-dashboard').style.borderColor = isDash ? 'var(--accent)' : 'var(--border)';
-    }
-    if (el('ad-nav-admin')) {
-      el('ad-nav-admin').style.backgroundColor = !isDash ? 'rgba(139, 92, 246, 0.14)' : 'transparent';
-      el('ad-nav-admin').style.color = !isDash ? '#8b5cf6' : 'var(--text-secondary)';
-      el('ad-nav-admin').style.borderColor = !isDash ? '#8b5cf6' : 'var(--border)';
-    }
-
-    if (!isDash) {
+    if (state.role === 'admin') {
+      state.activeView = 'admin';
+      render();
       window.adRefreshAdminOverview();
+      return;
+    }
+    const target = viewName === 'thingspeak' ? 'thingspeak' : 'dashboard';
+    state.activeView = target;
+    render();
+
+    if (target === 'thingspeak') {
+      tsCountdownSec = 15;
+      text('ad-ts-countdown', '15s');
+      window.adRefreshThingSpeak(false);
+    } else if (target === 'dashboard') {
+      window.adLoadFirestoreHistory(false);
     }
   };
 
@@ -1037,12 +1690,31 @@
   
   function render() {
     const isAdmin = state.role === 'admin';
+    const activeView = isAdmin ? 'admin' : (state.activeView || 'dashboard');
     el('view-login').style.display = state.authenticated ? 'none' : 'flex';
-    el('view-dashboard').style.display = (state.authenticated && !isAdmin) ? 'block' : 'none';
+    el('view-dashboard').style.display = (state.authenticated && !isAdmin && activeView === 'dashboard') ? 'block' : 'none';
+    if (el('view-thingspeak')) {
+      el('view-thingspeak').style.display = (state.authenticated && !isAdmin && activeView === 'thingspeak') ? 'block' : 'none';
+    }
     if (el('view-admin')) {
       el('view-admin').style.display = (state.authenticated && isAdmin) ? 'block' : 'none';
     }
     if (el('ad-header')) el('ad-header').style.display = state.authenticated ? 'block' : 'none';
+
+    const navDash = el('ad-nav-dashboard');
+    if (navDash && navDash.style) {
+      navDash.style.display = isAdmin ? 'none' : 'inline-flex';
+      navDash.style.backgroundColor = activeView === 'dashboard' ? 'var(--accent-soft)' : 'transparent';
+      navDash.style.color = activeView === 'dashboard' ? 'var(--accent)' : 'var(--text-secondary)';
+      navDash.style.borderColor = activeView === 'dashboard' ? 'var(--accent)' : 'var(--border)';
+    }
+    const navTs = el('ad-nav-thingspeak');
+    if (navTs && navTs.style) {
+      navTs.style.display = isAdmin ? 'none' : 'inline-flex';
+      navTs.style.backgroundColor = activeView === 'thingspeak' ? 'var(--accent-soft)' : 'transparent';
+      navTs.style.color = activeView === 'thingspeak' ? 'var(--accent)' : 'var(--text-secondary)';
+      navTs.style.borderColor = activeView === 'thingspeak' ? 'var(--accent)' : 'var(--border)';
+    }
 
     let displayEmail = state.email;
     if (!displayEmail) {
@@ -1064,8 +1736,8 @@
       }
       if (el('ad-admin-badge')) el('ad-admin-badge').style.display = 'none';
     }
-    text('ad-connection', state.simulation ? (state.online ? 'MÔ PHỎNG — đồng bộ mạch thật' : 'MÔ PHỎNG — Offline') : state.online ? 'ONLINE' : 'OFFLINE / dữ liệu cũ');
-    text('ad-last-seen', state.last_seen_ms ? new Date(state.last_seen_ms).toLocaleTimeString('vi-VN') : 'Chưa nhận heartbeat');
+    text('ad-connection', state.simulation ? (state.online ? 'MÔ PHỎNG · LIVE' : 'MÔ PHỎNG') : state.online ? 'ONLINE' : 'OFFLINE');
+    text('ad-last-seen', state.last_seen_ms ? new Date(state.last_seen_ms).toLocaleTimeString('vi-VN') : 'Offline');
     text('ad-rssi-val', state.rssi ?? '—'); text('ad-ip-val', state.ip || '—');
     text('ad-temp-val', state.temperature == null ? '—' : Number(state.temperature).toFixed(1)+'°C');
     text('ad-hum-val', state.humidity == null ? '—' : state.humidity+'%');
@@ -1124,7 +1796,7 @@
     text('ad-sim-label', state.simulation ? 'Đang bật' : 'Đang tắt');
     text('ad-fan-label', state.fan_active ? 'Đang bật' : 'Đang tắt');
     text('ad-light-label', (state.light_active ? 'Đang bật' : 'Đang tắt') + ' · ' + (state.light_mode === 'AUTO' ? 'Tự động' : 'Thủ công'));
-    text('ad-fast-dry-label', state.demo_fast_dry ? 'Demo: chờ khô 10 giây' : 'Chuẩn: chờ khô 180 giây');
+    text('ad-fast-dry-label', state.demo_fast_dry ? 'Demo: chờ khô 10 giây' : 'Chuẩn: chờ khô 30 giây');
     for (const [id, on] of [['ad-sw-auto',state.control_mode==='AUTO'],['ad-sw-sim',state.simulation],['ad-sw-fan',state.fan_active],['ad-sw-light',state.light_active]]) el(id)?.classList.toggle('on',on);
     el('ad-fan-icon')?.classList.toggle('spin',state.fan_active);
     const locked = !state.authenticated || (!state.online && !state.simulation) || (!state.simulation && state.pending);
@@ -1135,7 +1807,7 @@
       el('ad-humidity-dialog').style.display = 'none';
     }
     if (el('ad-sim-panel')) { el('ad-sim-panel').style.opacity = '1'; el('ad-sim-panel').style.pointerEvents = 'auto'; }
-    text('ad-advice-text', state.simulation ? 'Chế độ Demo Web: tương tác trực quan thời gian thực' : !state.online ? 'Thiết bị Offline. Trạng thái cuối có thể đã cũ.' : 'Vị trí hiển thị là yêu cầu điều khiển; servo không có cảm biến phản hồi.');
+    text('ad-advice-text', state.simulation ? 'Đang ở chế độ mô phỏng' : !state.online ? 'Thiết bị đang ngoại tuyến' : 'Hệ thống sẵn sàng');
 
     if (state.authenticated && state.deviceId) {
       try {
@@ -1215,7 +1887,11 @@
         }
 
         if (state.role === 'admin') {
+          state.activeView = 'admin';
           window.adRefreshAdminOverview();
+        } else {
+          state.activeView = 'dashboard';
+          window.adLoadFirestoreHistory(false);
         }
         window.adClearLoginError();
         window.adShowToast(p.message || 'Đăng nhập thành công!', 'success');
@@ -1270,6 +1946,17 @@
         }
       }
       if (!state.pending) flushHwQueue();
+    } else if (p.kind === 'device_alert') {
+      if (p.device_id && state.deviceId && p.device_id !== state.deviceId) return;
+      if (!state.simulation && state.authenticated && state.role !== 'admin' && p.event_code === 'HIGH_HUMIDITY_PROLONGED') {
+        const humStr = p.humidity_pct != null ? ` (${p.humidity_pct}%)` : '';
+        if (!state.fan_active) {
+          window.adShowToast(`🌫️ Độ ẩm cao kéo dài${humStr}! Đã gửi Email cảnh báo — vui lòng bật quạt sấy.`, 'warning');
+          if (el('ad-humidity-dialog')) el('ad-humidity-dialog').style.display = 'flex';
+        } else {
+          window.adShowToast(`🌫️ Độ ẩm cao kéo dài${humStr}! Quạt sấy đối lưu đang hoạt động.`, 'info');
+        }
+      }
     } else if ('temperature' in p && Boolean(p.is_simulation) === state.simulation) {
       if (p.device_id && state.deviceId && p.device_id !== state.deviceId) return;
       Object.assign(state,p);
@@ -1331,6 +2018,22 @@
       state.drying_seconds = (state.drying_seconds || 0) + 1;
       text('ad-timer-clock', formatHms(state.drying_seconds));
     }
+    if (state.authenticated && state.role !== 'admin' && state.activeView === 'thingspeak') {
+      tsCountdownSec--;
+      if (tsCountdownSec <= 0) {
+        tsCountdownSec = 15;
+        text('ad-ts-countdown', '15s');
+        window.adRefreshThingSpeak(false);
+      } else {
+        text('ad-ts-countdown', tsCountdownSec + 's');
+      }
+    } else if (state.authenticated && state.role !== 'admin' && state.activeView === 'dashboard') {
+      firestoreRefreshTick++;
+      if (firestoreRefreshTick >= 60) {
+        firestoreRefreshTick = 0;
+        window.adLoadFirestoreHistory(false);
+      }
+    }
     if (state.online && Date.now() - lastConnectionAt > 5000) { state.online = false; state.pending = false; render(); }
   }, 1000);
   scope.$on('$destroy', () => {
@@ -1338,6 +2041,11 @@
     clearTimeout(init);
     clearTimeout(toastTimer);
     clearInterval(otpCountdownTimer);
+    if (dbTempHumChart) { dbTempHumChart.destroy(); dbTempHumChart = null; }
+    if (dbSessionsChart) { dbSessionsChart.destroy(); dbSessionsChart = null; }
+    if (tsTempHumChart) { tsTempHumChart.destroy(); tsTempHumChart = null; }
+    if (tsRainLightChart) { tsRainLightChart.destroy(); tsRainLightChart = null; }
+    if (tsDryingChart) { tsDryingChart.destroy(); tsDryingChart = null; }
     root?.remove();
   });
 })(scope);

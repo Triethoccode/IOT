@@ -22,23 +22,24 @@
 #define PIN_RELAY_FAN               16    // Ngõ điều khiển Relay quạt DC 5V
 #define PIN_LED_LIGHT               5     // Ngõ điều khiển đèn LED trắng dưới mái hiên
 
-// Ba nút nhấn vật lý (INPUT_PULLUP, nhấn mức LOW)
+// Bốn nút nhấn vật lý (INPUT_PULLUP, nhấn mức LOW)
 #define PIN_BTN_EXTEND              15    // Nút 1: Đưa sào ra (chuyển sang Manual)
-#define PIN_BTN_RETRACT             2     // Nút 2: Thu sào vào (chuyển sang Manual)
+#define PIN_BTN_RETRACT             18    // Nút 2: Thu sào vào (chuyển sang Manual)
 #define PIN_BTN_RESET               33    // Nút 3: Đặt lại bộ đếm thời gian phơi (Reset mẻ mới)
+#define PIN_BTN_FAN                 19    // Nút 4: Bật/tắt quạt sấy thủ công (Toggle)
 
 // I2C cho màn hình LCD1602 (Mặc định ESP32: SDA = 21, SCL = 22)
 #define PIN_I2C_SDA                 21
 #define PIN_I2C_SCL                 22
 #define LCD_I2C_ADDR                0x27
 
-// Cấu hình mức kích Relay quạt (Module Relay 1 kênh thông dụng kích mức LOW)
-#define RELAY_ACTIVE_LEVEL          LOW
-#define RELAY_INACTIVE_LEVEL        HIGH
+// Cấu hình mức kích Relay quạt (đã đảo mức kích theo đấu nối phần cứng thực tế)
+#define RELAY_ACTIVE_LEVEL          HIGH
+#define RELAY_INACTIVE_LEVEL        LOW
 
 // Góc danh định của Servo (hiệu chỉnh theo cơ cấu thực tế tránh ép điểm chặn)
-#define SERVO_ANGLE_RETRACTED       0     // 0 độ: Dưới mái hiên
-#define SERVO_ANGLE_EXTENDED        90    // 90 độ: Ngoài trời
+#define SERVO_ANGLE_RETRACTED       90    // 90 độ: Dưới mái hiên (trong nhà)
+#define SERVO_ANGLE_EXTENDED        0     // 0 độ: Ngoài trời (phơi)
 
 // ============================================================================
 // 3. CHU KỲ ĐỌC CẢM BIẾN & ĐỒNG BỘ (W02, W03, W05, W14)
@@ -83,12 +84,14 @@
 #define LIGHT_BRIGHT_EXIT_PCT       35
 
 // --- 4.4. Thời gian xác nhận khô liên tục trước khi mở lại (F08, W03) ---
-#define DRY_CONFIRM_STANDARD_SEC    180UL // Chuẩn theo đề xuất: 180 giây liên tục
+#define DRY_CONFIRM_STANDARD_SEC    30UL  // Thời gian xác nhận khô liên tục chuẩn: 30 giây
 #define DRY_CONFIRM_DEMO_SEC        10UL  // Khi demo: có thể rút còn 10 giây
 
 // --- 4.5. Thời gian cảnh báo và chống gửi trùng tại ESP32 (W05) ---
 #define MANUAL_RAIN_WARN_COOLDOWN_MS    300000UL  // 5 phút giữa 2 lần cảnh báo mưa khi đang ở Manual
-#define HIGH_HUMIDITY_PROLONGED_MS      900000UL  // 15 phút độ ẩm >= 85% liên tục -> Phát sự kiện nhắc bật quạt
+#define HIGH_HUMIDITY_PROLONGED_PCT     60.0f     // > 60%: Ngưỡng bắt đầu đếm sự kiện độ ẩm cao kéo dài
+#define HIGH_HUMIDITY_PROLONGED_RST_PCT 58.0f     // <= 58%: Reset bộ đếm độ ẩm cao kéo dài
+#define HIGH_HUMIDITY_PROLONGED_MS      10000UL   // 10 giây độ ẩm > 60% liên tục -> Phát sự kiện nhắc bật quạt
 #define HIGH_HUMIDITY_WARN_COOLDOWN_MS  1800000UL // 30 phút cooldown cảnh báo ẩm cao kéo dài
 #define DHT_ERROR_ALERT_COUNT           5         // Lỗi liên tiếp 5 chu kỳ (12.5s) -> Phát sự kiện lỗi cảm biến
 

@@ -13,6 +13,7 @@ const config = require('./config');
 const { FirestoreService } = require('./firestoreService');
 const { HistoryQueryService } = require('./historyQueryService');
 const { NotificationService } = require('./notificationService');
+const { ThingSpeakService } = require('./thingspeakService');
 const { AeroDryMqttWorker } = require('./mqttWorker');
 
 function createAeroDryBackend(customConfig = {}, customDeps = {}) {
@@ -29,10 +30,13 @@ function createAeroDryBackend(customConfig = {}, customDeps = {}) {
   if (typeof notificationService.setFirestoreService === 'function' && !notificationService.firestoreService) {
     notificationService.setFirestoreService(firestoreService);
   }
+  const thingspeakService =
+    customDeps.thingspeakService || new ThingSpeakService(customConfig, customDeps.thingspeakDeps || {});
   const mqttWorker = new AeroDryMqttWorker({
     firestoreService,
     notificationService,
     historyQueryService,
+    thingspeakService,
     config: customConfig,
   });
 
@@ -41,9 +45,12 @@ function createAeroDryBackend(customConfig = {}, customDeps = {}) {
     firestoreService,
     historyQueryService,
     notificationService,
+    thingspeakService,
     mqttWorker,
     // Hàm gọi nhanh cho W19 (Triết gọi để lấy dữ liệu vẽ biểu đồ 24h & bảng nhật ký)
     getHistory24h: (opts) => historyQueryService.getHistoryLast24Hours(opts),
+    // Hàm gọi nhanh cho trang chi tiết ThingSpeak (đọc feeds mỗi 15s qua Node-RED)
+    getThingSpeakFeeds: (opts) => thingspeakService.fetchFeeds(opts),
   };
 }
 
@@ -88,5 +95,6 @@ module.exports = {
   FirestoreService,
   HistoryQueryService,
   NotificationService,
+  ThingSpeakService,
   AeroDryMqttWorker,
 };
