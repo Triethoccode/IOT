@@ -2,7 +2,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { processTelemetry } = require('../nodered_data/lib/fn1_telemetry');
+const { processTelemetry } = require('../backend/tab1_uplink');
 
 test('processTelemetry: ignores simulation and missing device_id', () => {
   assert.equal(processTelemetry({ payload: { is_simulation: true, device_id: 'esp32_01' } }), null);

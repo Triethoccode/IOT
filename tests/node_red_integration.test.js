@@ -6,8 +6,8 @@ const path=require('node:path');
 const http=require('node:http');
 const {once}=require('node:events');
 const {localBroker}=require('./helpers/local-broker');
-const {ControlGateway}=require('../nodered_data/lib/control-gateway');
-const {routeMessage}=require('../nodered_data/lib/route-message');
+const tab2 = require('../backend/tab2_control');
+const { ControlGateway, routeMessage } = tab2;
 
 function waitFor(check,label,timeout=10000) {
   return new Promise((resolve,reject)=>{
@@ -26,7 +26,7 @@ test('deployed Node-RED flow sends MQTT and matches ACK, then rejects Offline wi
   const gateway=new ControlGateway({verifyIdentity:(e,p)=>e==='test'&&p==='test'});
   RED.init(server,{userDir,flowFile:'flows.json',httpAdminRoot:false,httpNodeRoot:'/',
     nodesDir:path.resolve('node_modules'),credentialSecret:false,
-    functionGlobalContext:{aeroDryControl:gateway,aeroDryRoute:routeMessage},
+    functionGlobalContext:{aeroDryControl:gateway,aeroDryRoute:routeMessage,aeroDryTab2:tab2},
     logging:{console:{level:'error',metrics:false,audit:false}}});
   server.on('request',RED.httpNode);
   await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));

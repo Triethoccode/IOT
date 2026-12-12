@@ -9,7 +9,7 @@ const path = require('node:path');
 
 class AuthService {
   constructor(options = {}) {
-    this.localPath = options.localPath || path.resolve(__dirname, '../../control.local.json');
+    this.localPath = options.localPath || path.resolve(__dirname, '../../nodered_data/control.local.json');
     this.otpStore = new Map(); // email -> { otp, expires, attempts, createdAt }
     this.customTransporter = options.transporter || null;
     this.transporter = null;
@@ -20,7 +20,7 @@ class AuthService {
   loadEnv() {
     if (!process.env.SMTP_USER) {
       try {
-        const dotenvPath = path.resolve(__dirname, '../../../.env');
+        const dotenvPath = path.resolve(__dirname, '../../.env');
         if (fs.existsSync(dotenvPath)) {
           require('dotenv').config({ path: dotenvPath });
         }

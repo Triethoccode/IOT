@@ -14,7 +14,7 @@ const readline = require('readline');
 const path = require('path');
 const fs = require('fs');
 const crypto = require('crypto');
-const { AuthService } = require('../nodered_data/lib/auth-service');
+const { AuthService } = require('../backend/auth');
 
 // Tải biến môi trường
 require('dotenv').config({ path: path.resolve(__dirname, '../.env') });
@@ -182,7 +182,7 @@ async function main() {
 
   // Lưu vào Cloud Firestore nếu có cấu hình
   try {
-    const { FirestoreService } = require('../nodered_data/lib/services/firestoreService');
+    const { FirestoreService } = require('../backend/services/firestoreService');
     const firestore = new FirestoreService();
     await firestore.setUserProfile(email.replace(/[@.]/g, '_'), {
       email,

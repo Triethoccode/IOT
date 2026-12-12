@@ -36,7 +36,7 @@ class NotificationService {
     try {
       const fs = require('fs');
       const path = require('path');
-      const localPath = path.resolve(__dirname, '../../control.local.json');
+      const localPath = path.resolve(__dirname, '../../nodered_data/control.local.json');
       if (fs.existsSync(localPath)) {
         const data = JSON.parse(fs.readFileSync(localPath, 'utf8'));
         if (Array.isArray(data.users) && data.users.length > 0) {
@@ -91,7 +91,7 @@ class NotificationService {
     try {
       const fs = require('fs');
       const path = require('path');
-      const localPath = path.resolve(__dirname, '../../control.local.json');
+      const localPath = path.resolve(__dirname, '../../nodered_data/control.local.json');
       if (fs.existsSync(localPath)) {
         const data = JSON.parse(fs.readFileSync(localPath, 'utf8'));
         if (Array.isArray(data.users)) {

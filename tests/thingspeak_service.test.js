@@ -4,8 +4,8 @@ const { describe, it } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
-const { ThingSpeakService } = require('../nodered_data/lib/services/thingspeakService');
-const { processTelemetry } = require('../nodered_data/lib/fn1_telemetry');
+const { ThingSpeakService } = require('../backend/services/thingspeakService');
+const { processTelemetry } = require('../backend/tab1_uplink');
 
 describe('ThingSpeak 5-Field Integration & Node-RED Flow Verification', () => {
   it('maps ESP32 telemetry accurately to 5 ThingSpeak fields and respects DHT11 errors', () => {

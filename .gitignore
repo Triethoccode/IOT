@@ -10,6 +10,7 @@ backend_cloud_notify/serviceAccountKey.json
 .pio/
 tmp/
 esp32_aerodry/config_local.h
+firmware/config_local.h
 nodered_data/.config*.json*
 nodered_data/.sessions.json
 nodered_data/control.local.json

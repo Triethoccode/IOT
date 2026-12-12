@@ -4,7 +4,10 @@ const { test, describe, it } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
-const { createAeroDryBackend } = require('../nodered_data/lib/services/index');
+const { createAeroDryBackend } = require('../backend/services/index');
+const aeroDryTab1 = require('../backend/tab1_uplink');
+const aeroDryTab3 = require('../backend/tab3_alerts');
+const aeroDryTab4 = require('../backend/tab4_api');
 
 describe('W18, W19, W21 - Cloud Flow Node-RED & Backend Verification', () => {
   const flows = JSON.parse(fs.readFileSync(path.resolve(__dirname, '../nodered_data/flows.json'), 'utf8'));
@@ -17,7 +20,10 @@ describe('W18, W19, W21 - Cloud Flow Node-RED & Backend Verification', () => {
 
     const sessionFn = flows.find(n => n.id === 'fn_process_session');
     assert.ok(sessionFn, 'fn_process_session must exist');
-    assert.ok(sessionFn.func.includes('handleSessionPacket'), 'fn_process_session must call handleSessionPacket');
+    assert.ok(
+      sessionFn.func.includes('handleSessionPacket') || sessionFn.func.includes('aeroDryTab1'),
+      'fn_process_session must delegate to aeroDryTab1.processSession'
+    );
   });
 
   it('fn_process_session saves session packet to Firestore drying_sessions and batches', async () => {
@@ -31,7 +37,7 @@ describe('W18, W19, W21 - Cloud Flow Node-RED & Backend Verification', () => {
       set: (k, v) => flowContext.set(k, v)
     };
     const mockGlobal = {
-      get: (k) => (k === 'aeroDryBackend' ? backend : null)
+      get: (k) => ({ aeroDryBackend: backend, aeroDryTab1, aeroDryTab3, aeroDryTab4 }[k] || null)
     };
     const mockNode = { warn: () => {} };
 
@@ -89,7 +95,7 @@ describe('W18, W19, W21 - Cloud Flow Node-RED & Backend Verification', () => {
       set: (k, v) => flowContext.set(k, v)
     };
     const mockGlobal = {
-      get: (k) => (k === 'aeroDryBackend' ? backend : null)
+      get: (k) => ({ aeroDryBackend: backend, aeroDryTab1, aeroDryTab3, aeroDryTab4 }[k] || null)
     };
     const mockNode = { warn: () => {} };
     const mockEnv = { get: () => 'TEST_KEY' };
@@ -138,7 +144,7 @@ describe('W18, W19, W21 - Cloud Flow Node-RED & Backend Verification', () => {
       set: (k, v) => flowContext.set(k, v)
     };
     const mockGlobal = {
-      get: (k) => (k === 'aeroDryBackend' ? backend : null)
+      get: (k) => ({ aeroDryBackend: backend, aeroDryTab1, aeroDryTab3, aeroDryTab4 }[k] || null)
     };
     const mockNode = { warn: () => {} };
     const mockEnv = { get: () => 'TEST_KEY' };
@@ -190,7 +196,7 @@ describe('W18, W19, W21 - Cloud Flow Node-RED & Backend Verification', () => {
       set: (k, v) => flowContext.set(k, v)
     };
     const mockGlobal = {
-      get: (k) => (k === 'aeroDryBackend' ? backend : null)
+      get: (k) => ({ aeroDryBackend: backend, aeroDryTab1, aeroDryTab3, aeroDryTab4 }[k] || null)
     };
     const mockNode = { warn: () => {} };
     const mockEnv = { get: () => 'TEST_KEY' };
@@ -257,7 +263,7 @@ describe('W18, W19, W21 - Cloud Flow Node-RED & Backend Verification', () => {
       set: (k, v) => emptyFlowContext.set(k, v)
     };
     const mockGlobal = {
-      get: (k) => (k === 'aeroDryBackend' ? backend : null)
+      get: (k) => ({ aeroDryBackend: backend, aeroDryTab1, aeroDryTab3, aeroDryTab4 }[k] || null)
     };
 
     let sentMsg = null;

@@ -571,10 +571,19 @@ module.exports = {
      *    global.get("os")
      */
     functionGlobalContext: (() => {
-        const firestoreService = new (require('./lib/services/firestoreService').FirestoreService)();
-        const controlGateway = new (require('./lib/fn2_control_gateway').ControlGateway)({
+        const tab1Uplink = require('../backend/tab1_uplink');
+        const tab2Control = require('../backend/tab2_control');
+        const tab3Alerts = require('../backend/tab3_alerts');
+        const tab4Api = require('../backend/tab4_api');
+        const { AuthService } = require('../backend/auth');
+        const { FirestoreService } = require('../backend/services/firestoreService');
+        const { createAeroDryBackend } = require('../backend/services/index');
+
+        const firestoreService = new FirestoreService();
+        const authService = new AuthService();
+        const controlGateway = new tab2Control.ControlGateway({
             verifyIdentity: (user, password) => {
-              const auth = new (require('./lib/auth').AuthService)();
+              const auth = new AuthService();
               return auth.verifyCredentials(user, password);
             },
             firestoreService
@@ -596,11 +605,17 @@ module.exports = {
           }
         }).catch(() => {});
         return {
-            aeroDryTelemetry: require('./lib/fn1_telemetry').processTelemetry,
-            aeroDryAuth: new (require('./lib/auth').AuthService)(),
+            // Nhóm Function Node chuẩn hóa 1-đối-1 theo 4 Tab xử lý trên Node-RED
+            aeroDryTab1: tab1Uplink,
+            aeroDryTab2: tab2Control,
+            aeroDryTab3: tab3Alerts,
+            aeroDryTab4: tab4Api,
+            // Service & Context dùng chung
+            aeroDryTelemetry: tab1Uplink.processTelemetry,
+            aeroDryAuth: authService,
             aeroDryControl: controlGateway,
-            aeroDryRoute: require('./lib/fn2_control_gateway').routeMessage,
-            aeroDryBackend: require('./lib/services/index').createAeroDryBackend({}, { firestoreService }),
+            aeroDryRoute: tab2Control.routeMessage,
+            aeroDryBackend: createAeroDryBackend({}, { firestoreService }),
         };
     })(),
 

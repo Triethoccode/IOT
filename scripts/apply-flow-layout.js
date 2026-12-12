@@ -37,8 +37,8 @@ function applyFiveTabLayout(inputNodes) {
   // 1. Define the 5 functional tabs in display order
   const tabs = [
     { id: 'tab_uplink_telemetry', type: 'tab', label: '1. Uplink & Telemetry', disabled: false, info: 'Thu thập telemetry ESP32 (2.5s), lưu Firestore (60s), đẩy ThingSpeak (16s) và ghi nhận phiên phơi (session).' },
-    { id: 'tab_aerodry_flow', type: 'tab', label: '2. Control Gateway & Web UI', disabled: false, info: 'Giao diện Web Dashboard (ui_stitch_webapp) và cổng điều khiển W17 (xác thực, lệnh MQTT, ACK, heartbeat, watchdog).' },
-    { id: 'tab_alerts_w21', type: 'tab', label: '3. Cảnh báo & Thông báo (W21)', disabled: false, info: 'Xử lý sự kiện cảnh báo mưa / độ ẩm cao, chống gửi trùng và gửi PushSafer + Email SMTP.' },
+    { id: 'tab_aerodry_flow', type: 'tab', label: '2. Control Gateway & Web UI', disabled: false, info: 'Giao diện Web Dashboard (ui_stitch_webapp) và cổng điều khiển tập trung (xác thực, lệnh MQTT, ACK, heartbeat, watchdog).' },
+    { id: 'tab_alerts_w21', type: 'tab', label: '3. Cảnh báo & Thông báo', disabled: false, info: 'Xử lý sự kiện cảnh báo mưa / độ ẩm cao, chống gửi trùng và gửi PushSafer + Email SMTP.' },
     { id: 'tab_rest_api', type: 'tab', label: '4. REST API Backend', disabled: false, info: 'Các cổng HTTP API phục vụ Web Dashboard: Auth OTP, Lịch sử 24h, ThingSpeak, Admin Portal, Device Shadow.' },
     { id: 'tab_legacy_widgets', type: 'tab', label: '5. Legacy UI Widgets', disabled: false, info: 'Các widget hiển thị nền cũ của node-red-dashboard (tách riêng để luồng chính gọn gàng).' },
   ];
@@ -344,7 +344,7 @@ function applyFiveTabLayout(inputNodes) {
     {
       id: 'grp_control_ui',
       z: 'tab_aerodry_flow',
-      name: '2A. Giao diện Web Stitch (Dashboard, ThingSpeak, Admin)',
+      name: '2A. Giao diện Web Dashboard (Điều khiển, ThingSpeak, Admin)',
       color: '#4f46e5',
       x: 54, y: 69, w: 612, h: 147,
       members: ['link_in_ui_from_telemetry', 'link_in_ui_from_alerts', 'ui_stitch_webapp']
@@ -352,7 +352,7 @@ function applyFiveTabLayout(inputNodes) {
     {
       id: 'grp_control_w17',
       z: 'tab_aerodry_flow',
-      name: '2B. Control Gateway W17 (Auth, MQTT Command, ACK, Heartbeat, Watchdog)',
+      name: '2B. Cổng Điều Khiển (Auth, Lệnh MQTT, ACK, Heartbeat, Watchdog)',
       color: '#059669',
       x: 54, y: 249, w: 1332, h: 262,
       members: [
@@ -363,7 +363,7 @@ function applyFiveTabLayout(inputNodes) {
     {
       id: 'grp_control_legacy',
       z: 'tab_aerodry_flow',
-      name: '2C. Legacy Dashboard Controls (Tương thích bộ test W17)',
+      name: '2C. Điều khiển Dashboard nền (Legacy Controls)',
       color: '#64748b',
       x: 54, y: 559, w: 552, h: 332,
       members: [

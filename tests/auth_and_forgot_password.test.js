@@ -3,8 +3,8 @@ const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
-const { AuthService } = require('../nodered_data/lib/auth-service');
-const { ControlGateway } = require('../nodered_data/lib/control-gateway');
+const { AuthService } = require('../backend/auth');
+const { ControlGateway } = require('../backend/tab2_control');
 
 const testLocalPath = path.resolve(__dirname, 'control.test.json');
 
@@ -171,7 +171,7 @@ test('Provisioning & Multi-user: cấp phát tài khoản khách hàng, gán Dev
   assert.equal(verifyB.fullName, 'Chị Mai');
 
   // 5. Kiểm tra định tuyến email cảnh báo của NotificationService
-  const { NotificationService } = require('../nodered_data/lib/services/notificationService');
+  const { NotificationService } = require('../backend/services/notificationService');
   const notify = new NotificationService();
   // Trỏ tạm file cấu hình cho notification
   const originalReadFileSync = fs.readFileSync;
@@ -182,8 +182,8 @@ test('Provisioning & Multi-user: cấp phát tài khoản khách hàng, gán Dev
 });
 
 test('NotificationService: multi-device PushSafer routing (isolates alerts per device)', async () => {
-  const { NotificationService } = require('../nodered_data/lib/services/notificationService');
-  const { FirestoreService } = require('../nodered_data/lib/services/firestoreService');
+  const { NotificationService } = require('../backend/services/notificationService');
+  const { FirestoreService } = require('../backend/services/firestoreService');
 
   const fsService = new FirestoreService();
   // Giả lập thiết bị riêng biệt trong Firestore memoryStore
@@ -251,8 +251,8 @@ test('NotificationService: multi-device PushSafer routing (isolates alerts per d
 });
 
 test('NotificationService: generates per-device PushSafer Guest QR URL and Node-RED exposes /api/pushsafer/qr', async () => {
-  const { NotificationService } = require('../nodered_data/lib/services/notificationService');
-  const { FirestoreService } = require('../nodered_data/lib/services/firestoreService');
+  const { NotificationService } = require('../backend/services/notificationService');
+  const { FirestoreService } = require('../backend/services/firestoreService');
 
   const fsService = new FirestoreService();
   fsService.memoryStore.devices.set('esp32_qr_01', {
@@ -284,6 +284,7 @@ test('NotificationService: generates per-device PushSafer Guest QR URL and Node-
   const qrFn = flows.find(n => n.id === 'fn_pushsafer_qr');
   const uiNode = flows.find(n => n.id === 'ui_stitch_webapp');
   assert.ok(qrIn && qrIn.url === '/api/pushsafer/qr' && qrIn.method === 'get');
-  assert.ok(qrFn && qrFn.func.includes('getPushSaferQrInfo'));
+  const deviceApiSrc = fs.readFileSync(path.resolve(__dirname, '../backend/tab4_api/deviceApi.js'), 'utf8');
+  assert.ok(qrFn && (qrFn.func.includes('getPushSaferQrInfo') || qrFn.func.includes('aeroDryTab4')) && deviceApiSrc.includes('getPushSaferQrInfo'));
   assert.ok(uiNode && uiNode.format.includes('id="ad-pushsafer-qr-dialog"') && uiNode.format.includes('id="ad-prov-pushsafer-id"'));
 });

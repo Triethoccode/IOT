@@ -14,7 +14,7 @@ function ui() {
   const scope={send:m=>sent.push(m),$watch:(key,callback)=>{receive=callback;},$on(){}};
   const context={scope,document:{body,getElementById:get},window:{confirm:()=>false},
     localStorage:{getItem(){return null;},setItem(){}},setTimeout:()=>1,clearTimeout(){},setInterval:()=>2,clearInterval(){},Date};
-  vm.runInNewContext(fs.readFileSync('nodered_data/ui/control.js','utf8'),context);
+  vm.runInNewContext(fs.readFileSync('frontend/components/control.js','utf8'),context);
   return {context,get,sent,controls,receive:p=>receive({payload:p})};
 }
 test('UI waits for server authentication and device ACK; clicking never invents actuator success',()=>{

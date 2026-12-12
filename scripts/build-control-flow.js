@@ -25,9 +25,15 @@ for (const id of ['ui_btn_extend','ui_btn_retract','ui_btn_reset_timer','ui_swit
   if (n.id === 'ui_btn_reset_timer') { n.payload = JSON.stringify({action:'RESET_COUNTER',confirmed:false}); n.tooltip = 'Dùng nút Reset trong giao diện chính để xác nhận mẻ mới'; }
 }
 find('mqtt_in_telemetry').topic = 'aerodry/g21/esp32_01/telemetry';
+find('mqtt_in_telemetry').name = 'MQTT In: Telemetry (2.5s)';
+if (find('mqtt_in_session')) find('mqtt_in_session').name = 'MQTT In: Phiên phơi (Session)';
 find('mqtt_in_alert').topic = 'aerodry/g21/esp32_01/event';
+find('mqtt_in_alert').name = 'MQTT In: Sự kiện cảnh báo';
 find('mqtt_out_rack').topic = 'aerodry/g21/esp32_01/cmd';
-find('mqtt_out_rack').name = 'W17: MQTT command (QoS 0, no retain)';
+find('mqtt_out_rack').name = 'MQTT Out: Lệnh điều khiển (QoS 0, no retain)';
+if (find('fn_process_telemetry')) find('fn_process_telemetry').name = 'Xử lý Telemetry (Web 2.5s · Firestore 60s · ThingSpeak 16s)';
+if (find('fn_process_session')) find('fn_process_session').name = 'Ghi nhận Phiên phơi & Mẻ đồ (Firestore)';
+if (find('fn_emergency_alert')) find('fn_emergency_alert').name = 'Xử lý Cảnh báo Đa kênh (PushSafer, Email SMTP & Web)';
 find('mqtt_out_rack').retain = 'false'; find('mqtt_out_rack').qos = '0';
 nodes = nodes.filter(n => n.id !== 'mqtt_out_dryer');
 const broker = find('mqtt_broker_hivemq');
@@ -289,7 +295,7 @@ if (html.includes('<!-- AERODRY_HEADER_NAV_START -->')) {
   html = html.replace('<div class="ad-header-actions">', '<div class="ad-header-actions">\n          ' + headerNavHtml);
 }
 // 3. Inject Firestore Dashboard Charts section ONLY inside the Bottom Section (giữ nguyên 100% phần trên)
-const dashboardChartsHtml = fs.readFileSync(path.join(root, 'nodered_data/ui/dashboard-charts.html'), 'utf8').trim();
+const dashboardChartsHtml = fs.readFileSync(path.join(root, 'frontend/components/dashboard-charts.html'), 'utf8').trim();
 if (html.includes('<!-- AERODRY_DASHBOARD_CHARTS_START -->')) {
   html = html.replace(/<!-- AERODRY_DASHBOARD_CHARTS_START -->[\s\S]*?<!-- AERODRY_DASHBOARD_CHARTS_END -->/, dashboardChartsHtml);
 } else {
@@ -300,21 +306,21 @@ if (html.includes('<!-- AERODRY_DASHBOARD_CHARTS_START -->')) {
   html = html.replace(bottomAnchor, '$1' + dashboardChartsHtml);
 }
 // 4. Inject dedicated ThingSpeak 15s Detail View (#view-thingspeak)
-const thingspeakViewHtml = fs.readFileSync(path.join(root, 'nodered_data/ui/thingspeak-view.html'), 'utf8').trim();
+const thingspeakViewHtml = fs.readFileSync(path.join(root, 'frontend/components/thingspeak-view.html'), 'utf8').trim();
 if (html.includes('<!-- AERODRY_THINGSPEAK_VIEW_START -->')) {
   html = html.replace(/<!-- AERODRY_THINGSPEAK_VIEW_START -->[\s\S]*?<!-- AERODRY_THINGSPEAK_VIEW_END -->/, thingspeakViewHtml);
 } else {
   html = html.replace('<!-- Humidity Prolonged Fan Offer Dialog -->', thingspeakViewHtml + '\n\n  <!-- Humidity Prolonged Fan Offer Dialog -->');
 }
 // 5. Inject reusable Action Confirmation Dialog (#ad-confirm-dialog)
-const confirmDialogHtml = fs.readFileSync(path.join(root, 'nodered_data/ui/confirm-dialog.html'), 'utf8').trim();
+const confirmDialogHtml = fs.readFileSync(path.join(root, 'frontend/components/confirm-dialog.html'), 'utf8').trim();
 if (html.includes('<!-- AERODRY_CONFIRM_DIALOG_START -->')) {
   html = html.replace(/<!-- AERODRY_CONFIRM_DIALOG_START -->[\s\S]*?<!-- AERODRY_CONFIRM_DIALOG_END -->/, confirmDialogHtml);
 } else {
   html = html.replace('<!-- Humidity Prolonged Fan Offer Dialog -->', confirmDialogHtml + '\n\n  <!-- Humidity Prolonged Fan Offer Dialog -->');
 }
 // 6. Inject PushSafer QR Registration Dialog (#ad-pushsafer-qr-dialog)
-const pushsaferQrHtml = fs.readFileSync(path.join(root, 'nodered_data/ui/pushsafer-qr-dialog.html'), 'utf8').trim();
+const pushsaferQrHtml = fs.readFileSync(path.join(root, 'frontend/components/pushsafer-qr-dialog.html'), 'utf8').trim();
 if (html.includes('<!-- AERODRY_PUSHSAFER_QR_START -->')) {
   html = html.replace(/<!-- AERODRY_PUSHSAFER_QR_START -->[\s\S]*?<!-- AERODRY_PUSHSAFER_QR_END -->/, pushsaferQrHtml);
 } else {
@@ -344,14 +350,8 @@ for (const requiredId of ['id="ad-sw-fan"', 'id="ad-sw-light"', 'id="ad-sw-auto"
     throw new Error(`Build aborted: missing required UI element ${requiredId}`);
   }
 }
-ui.format = html + '<script>\n' + fs.readFileSync(path.join(root,'nodered_data/ui/control.js'),'utf8') + '\n</script>\n';
-// Ensure W19 history endpoint also exposes gaps and drying_summary cleanly
-const histNode = find('fn_w19_query_history_24h');
-if (histNode && !histNode.func.includes('drying_summary:')) {
-  histNode.func = histNode.func
-    .replace('detected_gaps: (data.chart_24h && data.chart_24h.detected_gaps) || []', 'detected_gaps: (data.chart_24h && (data.chart_24h.gaps || data.chart_24h.detected_gaps)) || []')
-    .replace('summary: data.summary || null,', 'summary: data.summary || data.drying_summary || null,\n                drying_summary: data.drying_summary || null,');
-}
+ui.format = html + '<script>\n' + fs.readFileSync(path.join(root,'frontend/components/control.js'),'utf8') + '\n</script>\n';
+
 // Upsert ThingSpeak Node-RED API endpoints (GET /api/thingspeak/feeds)
 upsert({
   id: 'http_in_thingspeak_feeds',
@@ -370,27 +370,7 @@ upsert({
   type: 'function',
   name: 'Đọc dữ liệu ThingSpeak Cloud (5 Fields)',
   outputs: 1,
-  func: `const results = Number(msg.req?.query?.results || 60);
-const backend = global.get("aeroDryBackend");
-if (!backend || typeof backend.getThingSpeakFeeds !== "function") {
-    msg.statusCode = 503;
-    msg.payload = { ok: false, configured: false, message: "ThingSpeak backend chưa sẵn sàng." };
-    return msg;
-}
-backend.getThingSpeakFeeds({ results })
-    .then(data => {
-        msg.statusCode = 200;
-        msg.payload = data;
-        node.send(msg);
-        node.done();
-    })
-    .catch(err => {
-        msg.statusCode = 500;
-        msg.payload = { ok: false, configured: true, message: err.message, feeds: [] };
-        node.send(msg);
-        node.done();
-    });
-return;`,
+  func: 'return global.get("aeroDryTab4").getThingSpeakFeeds(msg, flow, global, node);',
   x: 490,
   y: 2500,
   wires: [['http_out_thingspeak_feeds']]
@@ -427,27 +407,7 @@ upsert({
   type: 'function',
   name: 'Tạo thông tin QR PushSafer theo thiết bị',
   outputs: 1,
-  func: `const deviceId = String(msg.req?.query?.device_id || 'esp32_01').trim();
-const backend = global.get("aeroDryBackend");
-if (!backend || typeof backend.getPushSaferQrInfo !== "function") {
-    msg.statusCode = 503;
-    msg.payload = { ok: false, configured: false, device_id: deviceId, message: "Dịch vụ PushSafer chưa sẵn sàng." };
-    return msg;
-}
-backend.getPushSaferQrInfo(deviceId)
-    .then(data => {
-        msg.statusCode = 200;
-        msg.payload = data;
-        node.send(msg);
-        node.done();
-    })
-    .catch(err => {
-        msg.statusCode = 500;
-        msg.payload = { ok: false, configured: false, device_id: deviceId, message: err.message };
-        node.send(msg);
-        node.done();
-    });
-return;`,
+  func: 'return global.get("aeroDryTab4").getPushSaferQr(msg, flow, global, node);',
   x: 540,
   y: 790,
   wires: [['http_out_pushsafer_qr']]
@@ -465,58 +425,45 @@ upsert({
   y: 790,
   wires: []
 });
-// Ensure Admin Provision & Lookup support pushsafer_device_id cleanly
-const adminProvNode = find('fn_admin_provision');
-if (adminProvNode && !adminProvNode.func.includes('pushsafer_device_id')) {
-  adminProvNode.func = adminProvNode.func
-    .replace(
-      'const sendEmail = body.sendEmail === true;',
-      'const sendEmail = body.sendEmail === true;\nconst pushsaferDeviceId = body.pushsafer_device_id !== undefined ? String(body.pushsafer_device_id).trim() : (body.pushsaferDeviceId !== undefined ? String(body.pushsaferDeviceId).trim() : undefined);'
-    )
-    .replace(
-      '        keepExistingPassword\n    });',
-      '        keepExistingPassword,\n        pushsafer_device_id: pushsaferDeviceId\n    });'
-    )
-    .replace(
-      "            device_id: primaryDevice\n        })",
-      "            device_id: primaryDevice,\n            ...(pushsaferDeviceId ? { pushsafer_device_id: pushsaferDeviceId } : {})\n        })"
-    )
-    .replace(
-      "                updated_at_ms: Date.now()\n            }, true)",
-      "                ...(pushsaferDeviceId ? { pushsafer_device_id: pushsaferDeviceId } : {}),\n                updated_at_ms: Date.now()\n            }, true)"
-    )
-    .replace(
-      '            deviceId: saved.deviceId\n        }',
-      '            deviceId: saved.deviceId,\n            pushsafer_device_id: saved.pushsafer_device_id || pushsaferDeviceId || \'\'\n        }'
-    );
+
+// Chuẩn hóa 100% Function Node gọi tập trung xuống thư mục backend/tab1_uplink..tab4_api
+const functionDelegates = {
+  // Tab 1: Uplink & Telemetry
+  fn_process_telemetry:   'return global.get("aeroDryTab1").processTelemetry(msg, flow, global, node);',
+  fn_process_session:     'return global.get("aeroDryTab1").processSession(msg, flow, global, node);',
+  // Tab 3: Cảnh báo & Thông báo
+  fn_trigger_sim_alert:   'return global.get("aeroDryTab3").triggerSimAlert(msg);',
+  fn_emergency_alert:     'return global.get("aeroDryTab3").processEmergencyAlert(msg, flow, global, node);',
+  // Tab 4: REST API Backend
+  fn_auth_request_otp:    'return global.get("aeroDryTab4").requestOtp(msg, flow, global, node);',
+  fn_auth_reset_password: 'return global.get("aeroDryTab4").resetPassword(msg, flow, global, node);',
+  fn_w19_query_history_24h: 'return global.get("aeroDryTab4").queryHistory24h(msg, flow, global, node);',
+  fn_thingspeak_feeds:    'return global.get("aeroDryTab4").getThingSpeakFeeds(msg, flow, global, node);',
+  fn_admin_overview:      'return global.get("aeroDryTab4").getAdminOverview(msg, flow, global, node);',
+  fn_admin_lookup:        'return global.get("aeroDryTab4").lookupAdminUser(msg, flow, global, node);',
+  fn_admin_provision:     'return global.get("aeroDryTab4").provisionAdminUser(msg, flow, global, node);',
+  fn_pushsafer_qr:        'return global.get("aeroDryTab4").getPushSaferQr(msg, flow, global, node);',
+  fn_device_actuators:    'return global.get("aeroDryTab4").updateDeviceActuators(msg, flow, global, node);',
+  fn_alert_demo:          'return global.get("aeroDryTab4").triggerAlertDemo(msg, flow, global, node);',
+};
+for (const [fnId, fnCode] of Object.entries(functionDelegates)) {
+  const fnNode = find(fnId);
+  if (fnNode) fnNode.func = fnCode;
 }
-const adminLookupNode = find('fn_admin_lookup');
-if (adminLookupNode && !adminLookupNode.func.includes('pushsafer_device_id')) {
-  adminLookupNode.func = adminLookupNode.func.replace(
-    '        assigned_devices: user.assigned_devices || [user.deviceId]\n    }',
-    '        assigned_devices: user.assigned_devices || [user.deviceId],\n        pushsafer_device_id: user.pushsafer_device_id || \'\'\n    }'
-  );
-}
-const adminOverviewNode = find('fn_admin_overview');
-if (adminOverviewNode && !adminOverviewNode.func.includes('pushsafer_device_id')) {
-  adminOverviewNode.func = adminOverviewNode.func.replace(
-    '        assigned_devices: u.assigned_devices || [u.deviceId]\n    });',
-    '        assigned_devices: u.assigned_devices || [u.deviceId],\n        pushsafer_device_id: u.pushsafer_device_id || \'\'\n    });'
-  );
-}
-upsert({ id: gatewayId, type:'function', name:'Linh W17: command / matchAck / heartbeat', outputs:4,
-  func:'return global.get("aeroDryRoute")(global.get("aeroDryControl"), msg);',
+
+upsert({ id: gatewayId, type:'function', name:'Control Gateway: Xác thực, Lệnh, ACK & Heartbeat', outputs:4,
+  func:'return global.get("aeroDryTab2").routeMessage(global.get("aeroDryControl"), msg);',
   initialize:'global.get("aeroDryControl").reset();', finalize:'global.get("aeroDryControl").reset();',
   x:510,y:700,wires:[['mqtt_out_rack'],['ui_stitch_webapp','ui_command_result'],['ui_stitch_webapp','fn_linh_connection_ui'],['ui_stitch_webapp']] });
-for (const [suffix,topic] of [['heartbeat','heartbeat'],['ack','ack']]) upsert({ id:'mqtt_linh_'+suffix,type:'mqtt in',
-  name:'W17 '+suffix,topic:`aerodry/g21/esp32_01/${topic}`,qos:'0',datatype:'json',broker:broker.id,
+for (const [suffix,topic,label] of [['heartbeat','heartbeat','MQTT In: Heartbeat (10s)'],['ack','ack','MQTT In: Phản hồi ACK']]) upsert({ id:'mqtt_linh_'+suffix,type:'mqtt in',
+  name:label,topic:`aerodry/g21/esp32_01/${topic}`,qos:'0',datatype:'json',broker:broker.id,
   nl:false,rap:true,rh:0,inputs:0,x:180,y:suffix==='ack'?900:950,wires:[[gatewayId]] });
-upsert({ id:'linh_tick',type:'inject',name:'W17: timeout / offline (1s)',props:[{p:'topic',vt:'str'}],topic:'$tick',
+upsert({ id:'linh_tick',type:'inject',name:'Watchdog: Kiểm tra Timeout / Offline (1s)',props:[{p:'topic',vt:'str'}],topic:'$tick',
   repeat:'1',once:true,onceDelay:'0.2',x:180,y:1000,wires:[[gatewayId]] });
-upsert({ id:'linh_broker_status',type:'status',name:'W17: broker connection',scope:['mqtt_linh_heartbeat'],x:180,y:1050,wires:[['fn_linh_broker_status']] });
-upsert({ id:'fn_linh_broker_status',type:'function',name:'Broker event',outputs:1,func:'msg.topic="$broker"; return msg;',x:380,y:1050,wires:[[gatewayId]] });
-upsert({ id:'fn_linh_connection_ui',type:'function',name:'Connection status for dashboard',outputs:1,
-  func:'msg.payload=msg.payload.online ? "ONLINE" : "OFFLINE / dữ liệu cũ"; return msg;',x:760,y:1000,wires:[['ui_text_online']] });
+upsert({ id:'linh_broker_status',type:'status',name:'Trạng thái kết nối MQTT Broker',scope:['mqtt_linh_heartbeat'],x:180,y:1050,wires:[['fn_linh_broker_status']] });
+upsert({ id:'fn_linh_broker_status',type:'function',name:'Xử lý sự kiện MQTT Broker',outputs:1,func:'return global.get("aeroDryTab2").formatBrokerStatus(msg);',x:380,y:1050,wires:[[gatewayId]] });
+upsert({ id:'fn_linh_connection_ui',type:'function',name:'Cập nhật trạng thái kết nối Web',outputs:1,
+  func:'return global.get("aeroDryTab2").formatConnectionStatus(msg);',x:760,y:1000,wires:[['ui_text_online']] });
 upsert({ id:'ui_command_result',type:'ui_text',group:'ui_group_col3_actuator',order:8,width:6,height:1,label:'Phản hồi thiết bị',
   format:'{{msg.payload.status}} {{msg.payload.reason}}',layout:'row-spread',x:970,y:700,wires:[] });
 nodes = applyFiveTabLayout(nodes);

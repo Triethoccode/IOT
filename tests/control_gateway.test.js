@@ -4,8 +4,8 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
 const crypto = require('node:crypto');
-const { ControlGateway } = require('../nodered_data/lib/control-gateway');
-const { routeMessage } = require('../nodered_data/lib/route-message');
+const { ControlGateway } = require('../backend/tab2_control');
+const { routeMessage } = require('../backend/tab2_control');
 const now = 1800000000000;
 function setup() {
   let sequence = 0;
