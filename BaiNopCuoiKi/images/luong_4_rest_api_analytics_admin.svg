@@ -1,4 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1440 460" width="1440" height="460">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1440 416" width="1440" height="416">
   <defs>
     <style>
       .bg { fill: #f8fafc; }
@@ -18,62 +18,62 @@
     <marker id="a-green" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M 0 1 L 10 5 L 0 9 z" fill="#059669"/></marker>
   </defs>
 
-  <rect class="bg" x="0" y="0" width="1440" height="460" rx="14"/>
+  <rect class="bg" x="0" y="0" width="1440" height="416" rx="14"/>
   <rect x="20" y="16" width="1400" height="62" rx="12" fill="#6d28d9"/>
-  <text class="h1" x="40" y="44">LUỒNG 4: TRUY VẤN BIỂU ĐỒ, XÁC THỰC OTP, MÃ QR &amp; QUẢN TRỊ ADMIN (REST API)</text>
-  <text class="h2" x="40" y="65">Web Dashboard (Khách hàng &amp; Admin) ↔ Cổng REST API (Node-RED) ↔ Google Cloud Firestore · ThingSpeak · Gmail SMTP</text>
+  <text class="h1" x="40" y="44">LUỒNG 4: TRUY VẤN BIỂU ĐỒ, XÁC THỰC OTP, MÃ QR VÀ QUẢN TRỊ HỆ THỐNG</text>
+  <text class="h2" x="40" y="65">Giao diện Web (Khách hàng &amp; Quản trị) ↔ Máy chủ Node-RED ↔ Google Cloud Firestore · ThingSpeak · Gmail SMTP</text>
 
   <!-- Left: Web Client -->
   <g filter="url(#sh)">
     <rect x="24" y="106" width="320" height="288" rx="14" fill="#ffffff" stroke="#059669" stroke-width="2.2"/>
     <rect x="24" y="106" width="320" height="38" rx="14" fill="#059669"/>
     <rect x="24" y="132" width="320" height="12" fill="#059669"/>
-    <text class="ct" x="184" y="130" text-anchor="middle">1. GIAO DIỆN WEB (/ui)</text>
+    <text class="ct" x="184" y="130" text-anchor="middle">1. GIAO DIỆN WEB</text>
 
     <rect x="42" y="160" width="284" height="44" rx="8" fill="#eff6ff" stroke="#93c5fd"/>
     <text class="albl" x="56" y="187" fill="#1d4ed8">Quên mật khẩu (Email OTP 6 số)</text>
 
     <rect x="42" y="216" width="284" height="44" rx="8" fill="#ecfdf5" stroke="#6ee7b7"/>
-    <text class="albl" x="56" y="243" fill="#047857">Biểu đồ 24h &amp; ThingSpeak Live 15s</text>
+    <text class="albl" x="56" y="243" fill="#047857">Biểu đồ 24h &amp; ThingSpeak (15s)</text>
 
     <rect x="42" y="272" width="284" height="44" rx="8" fill="#fffbeb" stroke="#fde68a"/>
-    <text class="albl" x="56" y="299" fill="#b45309">Cổng Quản Trị &amp; Cấp Phát Admin</text>
+    <text class="albl" x="56" y="299" fill="#b45309">Cổng quản trị &amp; cấp phát thiết bị</text>
 
     <rect x="42" y="328" width="284" height="44" rx="8" fill="#faf5ff" stroke="#d8b4fe"/>
-    <text class="albl" x="56" y="355" fill="#6d28d9">Popup Mã QR PushSafer &amp; Shadow</text>
+    <text class="albl" x="56" y="355" fill="#6d28d9">Mã QR PushSafer &amp; Trạng thái</text>
   </g>
 
   <!-- Arrows Left <-> Center -->
   <line x1="344" y1="182" x2="508" y2="182" stroke="#2563eb" stroke-width="2.8" marker-start="url(#a-blue)" marker-end="url(#a-blue)"/>
-  <text class="asub" x="426" y="173" text-anchor="middle" style="fill:#1d4ed8;">HTTP JSON</text>
+  <text class="asub" x="426" y="173" text-anchor="middle" style="fill:#1d4ed8;">Yêu cầu / Phản hồi OTP</text>
 
   <line x1="344" y1="238" x2="508" y2="238" stroke="#059669" stroke-width="2.8" marker-start="url(#a-green)" marker-end="url(#a-green)"/>
-  <text class="asub" x="426" y="229" text-anchor="middle" style="fill:#047857;">GET (60s / 15s)</text>
+  <text class="asub" x="426" y="229" text-anchor="middle" style="fill:#047857;">Truy vấn 24h / 15s</text>
 
   <line x1="344" y1="294" x2="508" y2="294" stroke="#d97706" stroke-width="2.8" marker-start="url(#a-amber)" marker-end="url(#a-amber)"/>
-  <text class="asub" x="426" y="285" text-anchor="middle" style="fill:#b45309;">GET / POST Admin</text>
+  <text class="asub" x="426" y="285" text-anchor="middle" style="fill:#b45309;">Yêu cầu quản trị</text>
 
   <line x1="344" y1="350" x2="508" y2="350" stroke="#7c3aed" stroke-width="2.8" marker-start="url(#a-purple)" marker-end="url(#a-purple)"/>
-  <text class="asub" x="426" y="341" text-anchor="middle" style="fill:#6d28d9;">GET QR / POST</text>
+  <text class="asub" x="426" y="341" text-anchor="middle" style="fill:#6d28d9;">Yêu cầu QR / Đồng bộ</text>
 
   <!-- Center: Node-RED REST API -->
   <g filter="url(#sh)">
     <rect x="514" y="106" width="380" height="288" rx="14" fill="#ffffff" stroke="#6d28d9" stroke-width="2.2"/>
     <rect x="514" y="106" width="380" height="38" rx="14" fill="#6d28d9"/>
     <rect x="514" y="132" width="380" height="12" fill="#6d28d9"/>
-    <text class="ct" x="704" y="130" text-anchor="middle">2. CỔNG REST API (NODE-RED)</text>
+    <text class="ct" x="704" y="130" text-anchor="middle">2. MÁY CHỦ NODE-RED</text>
 
     <rect x="532" y="160" width="344" height="44" rx="8" fill="#eff6ff" stroke="#93c5fd"/>
-    <text class="item" x="546" y="187"><tspan font-weight="700" fill="#1d4ed8">Auth OTP:</tspan> Tạo mã, xác thực &amp; đổi mật khẩu</text>
+    <text class="item" x="546" y="187"><tspan font-weight="700" fill="#1d4ed8">Mã OTP:</tspan> Tạo mã, xác thực &amp; đổi mật khẩu</text>
 
     <rect x="532" y="216" width="344" height="44" rx="8" fill="#ecfdf5" stroke="#6ee7b7"/>
     <text class="item" x="546" y="243"><tspan font-weight="700" fill="#047857">Biểu đồ:</tspan> Truy vấn lịch sử 24h &amp; ThingSpeak</text>
 
     <rect x="532" y="272" width="344" height="44" rx="8" fill="#fffbeb" stroke="#fde68a"/>
-    <text class="item" x="546" y="299"><tspan font-weight="700" fill="#b45309">Quản trị:</tspan> Tra cứu, cấp phát sào &amp; Group ID</text>
+    <text class="item" x="546" y="299"><tspan font-weight="700" fill="#b45309">Quản trị:</tspan> Tra cứu, cấp phát sào &amp; nhóm báo</text>
 
     <rect x="532" y="328" width="344" height="44" rx="8" fill="#faf5ff" stroke="#d8b4fe"/>
-    <text class="item" x="546" y="355"><tspan font-weight="700" fill="#6d28d9">Thiết bị:</tspan> Sinh chuỗi QR Guest &amp; lưu Shadow</text>
+    <text class="item" x="546" y="355"><tspan font-weight="700" fill="#6d28d9">Thiết bị:</tspan> Tạo thông tin QR &amp; đồng bộ trạng thái</text>
   </g>
 
   <!-- Right Arrows -->
@@ -108,8 +108,4 @@
     <text class="ct" x="1246" y="331" text-anchor="middle" style="font-size:13.5px;">3C. GMAIL SMTP</text>
     <text class="item" x="1092" y="368">Gửi mã OTP đặt lại mật khẩu &amp; Email bàn giao</text>
   </g>
-
-  <!-- Footer -->
-  <rect x="20" y="414" width="1400" height="30" rx="8" fill="#e2e8f0"/>
-  <text class="asub" x="720" y="433" text-anchor="middle" style="fill:#1e293b;">Ghi chú: Node-RED đóng vai trò Backend Proxy, giấu toàn bộ khóa API (Firebase, ThingSpeak, PushSafer, SMTP) khỏi trình duyệt.</text>
 </svg>

@@ -1,4 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1440 480" width="1440" height="480">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1440 434" width="1440" height="434">
   <defs>
     <style>
       .bg { fill: #f8fafc; }
@@ -18,10 +18,10 @@
     <marker id="a-green" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M 0 1 L 10 5 L 0 9 z" fill="#059669"/></marker>
   </defs>
 
-  <rect class="bg" x="0" y="0" width="1440" height="480" rx="14"/>
+  <rect class="bg" x="0" y="0" width="1440" height="434" rx="14"/>
   <rect x="20" y="16" width="1400" height="62" rx="12" fill="#be123c"/>
-  <text class="h1" x="40" y="44">LUỒNG 3: CẢNH BÁO KHẨN CẤP ĐA KÊNH &amp; ĐĂNG KÝ QR PUSHSAFER</text>
-  <text class="h2" x="40" y="65">ESP32 phát hiện mưa / ẩm cao → MQTT Sự kiện → Bộ xử lý Cảnh báo (Node-RED) → Firestore · Web · PushSafer (App ĐT) · Gmail SMTP</text>
+  <text class="h1" x="40" y="44">LUỒNG 3: CẢNH BÁO KHẨN CẤP ĐA KÊNH VÀ ĐĂNG KÝ QR PUSHSAFER</text>
+  <text class="h2" x="40" y="65">ESP32 phát hiện mưa / ẩm cao → MQTT Sự kiện → Máy chủ Node-RED → Firestore · Giao diện Web · PushSafer · Gmail SMTP</text>
 
   <!-- 1. ESP32 -->
   <g filter="url(#sh)">
@@ -35,7 +35,6 @@
     <text class="asub" x="54" y="268">(Nhắc người dùng thu sào)</text>
     <text class="item" x="42" y="304">• Độ ẩm cao kéo dài</text>
     <text class="asub" x="54" y="324">(Gợi ý bật quạt sấy gió)</text>
-    <text class="asub" x="162" y="382" text-anchor="middle" style="fill:#9f1239;">Xếp hàng đợi Offline nếu mất mạng</text>
   </g>
 
   <!-- Arrow 1 -> 2 -->
@@ -53,9 +52,8 @@
     <text class="item" x="478" y="192">• Cách ly tuyệt đối dữ liệu mô phỏng</text>
     <text class="item" x="478" y="228">• Chống gửi trùng cùng mã sự kiện</text>
     <text class="item" x="478" y="264">• Chống spam (Cooldown 15 phút)</text>
-    <text class="item" x="478" y="300">• Tự thử lại khi lỗi mạng (tối đa 3 lần)</text>
+    <text class="item" x="478" y="300">• Tự thử lại tối đa 3 lần khi lỗi</text>
     <text class="item" x="478" y="336">• Định tuyến riêng từng hộ gia đình</text>
-    <text class="asub" x="618" y="382" text-anchor="middle" style="fill:#9f1239;">Chạy bất đồng bộ, không chặn điều khiển</text>
   </g>
 
   <!-- 4 Output Channels -->
@@ -111,8 +109,4 @@
     <text class="ct" x="1049" y="387" text-anchor="middle" style="font-size:13.5px;">3D. GMAIL SMTP</text>
     <text class="item" x="1142" y="387">Gửi Email chi tiết sự cố tới đúng chủ sào</text>
   </g>
-
-  <!-- Footer -->
-  <rect x="20" y="432" width="1400" height="30" rx="8" fill="#e2e8f0"/>
-  <text class="asub" x="720" y="451" text-anchor="middle" style="fill:#1e293b;">Ghi chú: Mỗi giàn phơi có một Group PushSafer riêng nên cảnh báo của nhà này không gửi nhầm sang nhà khác.</text>
 </svg>

@@ -921,7 +921,7 @@
       }
       if (points.length > 0) {
         if (csv) csv += '\n';
-        csv += 'Loại,Thời gian (ISO),Nhiệt độ (°C),Độ ẩm (%),Mức mưa (%),Trạng thái sào\n';
+        csv += 'Loại,Thời gian (ISO),Nhiệt độ (°C),Độ ẩm (%),Mức ướt đầu dò (%),Trạng thái sào\n';
         for (const p of points) {
           csv += [
             'SAMPLE',
@@ -1265,7 +1265,7 @@
       });
     }
 
-    // 2. Mức mưa (%)
+    // 2. Mức ướt đầu dò (%)
     const c2 = el('ad-ts-chart-rain');
     if (c2 && typeof c2.getContext === 'function') {
       if (tsRainChart) tsRainChart.destroy();
@@ -1275,7 +1275,7 @@
           labels,
           datasets: [
             {
-              label: fieldLabel(2, 'Mức mưa (%)'),
+              label: fieldLabel(2, 'Mức ướt đầu dò (%)'),
               data: feeds.map(f => f.field3),
               borderColor: '#06b6d4',
               backgroundColor: 'rgba(6, 182, 212, 0.16)',

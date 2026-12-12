@@ -294,6 +294,8 @@ if (html.includes('<!-- AERODRY_HEADER_NAV_START -->')) {
 } else {
   html = html.replace('<div class="ad-header-actions">', '<div class="ad-header-actions">\n          ' + headerNavHtml);
 }
+// Normalize physical sensor label: Độ ướt mưa -> Mức ướt đầu dò
+html = html.replace(/Độ ướt mưa/g, 'Mức ướt đầu dò');
 // 3. Inject Firestore Dashboard Charts section ONLY inside the Bottom Section (giữ nguyên 100% phần trên)
 const dashboardChartsHtml = fs.readFileSync(path.join(root, 'frontend/components/dashboard-charts.html'), 'utf8').trim();
 if (html.includes('<!-- AERODRY_DASHBOARD_CHARTS_START -->')) {

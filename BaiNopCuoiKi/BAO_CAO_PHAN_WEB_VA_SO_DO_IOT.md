@@ -1,302 +1,349 @@
-# BÁO CÁO PHẦN WEB, KIẾN TRÚC & SƠ ĐỒ TRUYỀN NHẬN DỮ LIỆU IoT
+# BÁO CÁO PHẦN WEB, KIẾN TRÚC VÀ SƠ ĐỒ TRUYỀN NHẬN DỮ LIỆU HỆ THỐNG IoT
 
-> **Học phần:** Vật lý cho Công nghệ Thông tin (PHY00007)  
-> **Lớp:** 24C11 · **Mã số nhóm:** Nhóm 21 (`G21_24C11`)  
-> **Thành viên nhóm:**
-> - **Tạ Bỉnh Phong** – MSSV: `24127100` *(Nhóm trưởng)*
-> - **Trịnh Khánh Linh** – MSSV: `24127437`
-> - **Trần Minh Triết** – MSSV: `24127573`
-
----
-
-## 1. TÊN SẢN PHẨM
-
-**AeroDry IoT (SmartBreeze Pro) – Hệ Thống Giàn Phơi Thông Minh Tự Động Hóa Đa Tầng**
-
-- **Định vị sản phẩm:** Giàn phơi quần áo thông minh điều khiển bởi vi điều khiển **ESP32**, tự động đóng/mở sào theo thời tiết thực (mưa, độ ẩm cao, ánh sáng ngày/đêm) kết hợp quạt sấy đối lưu, đèn mái hiên, bộ đếm thời gian phơi tích lũy theo mẻ/phiên, cổng điều khiển **Node-RED**, giao diện **Web Dashboard đa vai trò** và hệ sinh thái **Cloud (Firestore, ThingSpeak, PushSafer, Gmail SMTP)**.
-- **File cấu hình Web/Node-RED nộp kèm:** [`21_24127100_24127437_24127573.json`](./21_24127100_24127437_24127573.json) *(tổ chức chuẩn hóa thành 5 Tab theo luồng chức năng: Thu thập Uplink & Telemetry, Cổng Điều Khiển & Giao diện Web, Cảnh báo & Thông báo đa kênh, Cổng REST API Backend, và Nhóm Widget Giao diện nền).*
+- **Học phần:** Vật lý cho Công nghệ Thông tin (PHY00007)
+- **Lớp:** 24C11
+- **Nhóm thực hiện:** Nhóm 21
+- **Thành viên nhóm:**
+  - Tạ Bỉnh Phong – MSSV: 24127100 *(Nhóm trưởng)*
+  - Trịnh Khánh Linh – MSSV: 24127437
+  - Trần Minh Triết – MSSV: 24127573
 
 ---
 
-## 2. PHÂN TÍCH & SƠ ĐỒ TRUYỀN – NHẬN DỮ LIỆU GIỮA CÁC ĐỐI TƯỢNG TRONG HỆ THỐNG IoT
+## 1. Giới thiệu sản phẩm
 
-Để làm rõ bản chất truyền tin giữa các thành phần (Cảm biến, Vi điều khiển ESP32, Cơ cấu chấp hành, MQTT Broker, Node-RED Gateway, Web Dashboard và các dịch vụ Cloud), hệ thống được phân tách thành **4 luồng dữ liệu độc lập** theo từng nghiệp vụ, sau đó **tổng hợp thành 1 sơ đồ kiến trúc tổng thể duy nhất**.
+**Tên sản phẩm:** **AeroDry IoT (SmartBreeze Pro) – Hệ thống giàn phơi thông minh tự động hóa đa tầng**
 
----
+AeroDry IoT (SmartBreeze Pro) là hệ thống giàn phơi quần áo thông minh được điều khiển bởi vi điều khiển ESP32, có khả năng tự động thu hoặc mở sào theo điều kiện thời tiết thực tế (mưa, độ ẩm cao, ánh sáng ngày và đêm), kết hợp quạt sấy đối lưu, đèn chiếu sáng mái hiên và bộ đếm thời gian phơi tích lũy theo từng mẻ và từng phiên. Toàn bộ hệ thống được quản lý tập trung thông qua máy chủ Node-RED, giao diện Web đa vai trò (dành cho khách hàng và quản trị viên) và các dịch vụ đám mây gồm Google Cloud Firestore, ThingSpeak, PushSafer và Gmail SMTP.
 
-### 2.1. Luồng 1 — Thu thập Cảm biến, Lưu trữ Cloud & Ghi nhận Phiên phơi (Uplink)
-
-![Luồng 1: Thu thập cảm biến, lưu trữ Cloud và ghi nhận phiên phơi](./images/luong_1_uplink_telemetry_cloud.png)
-
-**Các đối tượng tham gia:** Cảm biến vật lý (`DHT11`, `Cảm biến mưa`, `Quang trở LDR`), `Vi điều khiển ESP32`, `MQTT Broker`, `Máy chủ Node-RED`, `Web Dashboard`, `Google Cloud Firestore`, `ThingSpeak Cloud`.
-
-**Mô tả luồng dữ liệu gửi & nhận theo từng đối tượng:**
-1. **Cảm biến → ESP32:**
-   - Cảm biến **DHT11** gửi giá trị nhiệt độ (°C) và độ ẩm (%) mỗi `2.5 giây`; cảm biến **Mưa** và quang trở **LDR** gửi tín hiệu điện áp tương tự (Analog) mỗi `250 mili-giây`.
-   - **ESP32** nhận các tín hiệu này để quy đổi ra phần trăm độ ướt (0–100%), phần trăm ánh sáng (0–100%) và trạng thái sáng/tối.
-2. **ESP32 → MQTT Broker → Node-RED:**
-   - **Kênh dữ liệu thời gian thực (mỗi 2.5 giây):** ESP32 gửi định kỳ gói thông tin gồm nhiệt độ, độ ẩm, mức mưa (%), mức ánh sáng (%), trạng thái ngày/đêm, vị trí sào, trạng thái quạt sấy và đèn, chế độ Tự động/Thủ công, thời gian phơi tích lũy, tên mẻ/phiên phơi, cường độ Wi-Fi và địa chỉ IP.
-   - **Kênh bản tin phiên phơi (theo sự kiện):** ESP32 chỉ gửi khi kết thúc một đợt phơi, đặt lại mẻ mới hoặc phục hồi sau mất điện, chứa thời điểm bắt đầu, thời điểm kết thúc và thời lượng phơi thực tế của từng đợt.
-3. **Node-RED → 3 đích nhận song song (và phản hồi nhận về):**
-   - **Gửi về Web Dashboard (mỗi 2.5 giây qua WebSocket):** Đẩy toàn bộ thông số môi trường, trạng thái cơ cấu chấp hành và bộ đếm thời gian để trình duyệt cập nhật mượt theo thời gian thực.
-   - **Gửi lên Google Cloud Firestore (60 giây/mẫu & theo từng phiên phơi qua HTTPS):** Lưu mẫu lịch sử môi trường, trạng thái hiện tại của giàn phơi và chi tiết các mẻ/phiên phơi; nhận lại xác nhận đã lưu thành công từ Firestore.
-   - **Gửi lên ThingSpeak Cloud (tối thiểu 16 giây/lần qua HTTPS):** Đẩy 5 thông số (nhiệt độ, độ ẩm, mức mưa, ánh sáng, thời gian phơi tính bằng phút) cùng trạng thái hoạt động; nhận lại mã bản ghi (Entry ID) xác nhận từ ThingSpeak.
-
-**Nguyên tắc quan trọng:** Cách ly hoàn toàn dữ liệu mô phỏng (không ghi lên Cloud thật); khi cảm biến DHT11 lỗi sẽ báo trạng thái lỗi thay vì ghi số giả; ESP32 lưu tổng giây phơi vào bộ nhớ bền vững (NVS) chống mất khi cúp điện và giữ bản tin phiên phơi trong hàng đợi Offline khi rớt Wi-Fi để tự gửi bù khi có mạng lại.
-
-**Bảng tổng hợp dữ liệu Gửi & Nhận – Luồng 1:**
-
-| Chặng truyền (Gửi ↔ Nhận) | Giao thức / Kênh | Dữ liệu GỬI đi | Dữ liệu NHẬN về / Phản hồi | Nguyên tắc quan trọng |
-| :--- | :--- | :--- | :--- | :--- |
-| **Cảm biến (`DHT11`, `Mưa`, `LDR`) → ESP32** | Digital · ADC | Nhiệt độ, độ ẩm (`2.5s`); tín hiệu analog mưa & ánh sáng (`250ms`) | Giá trị nhiệt/ẩm, `% mưa`, `% ánh sáng`, trạng thái sáng/tối | Báo lỗi nếu DHT11 hỏng, không bịa số giả |
-| **ESP32 → MQTT Broker → Node-RED** | MQTT (`telemetry` `2.5s`, `session` theo sự kiện) | Thông số cảm biến, trạng thái sào/quạt/đèn, thời gian phơi, mẻ/phiên, sóng Wi-Fi, IP; bản tin chốt phiên phơi | Node-RED phân tách dữ liệu sang 3 đích theo 3 chu kỳ độc lập | Chặn dữ liệu mô phỏng; lưu **NVS** & **Hàng đợi Offline** chống mất dữ liệu khi cúp điện/rớt mạng |
-| **Node-RED ↔ Web / Firestore / ThingSpeak** | WebSocket (`2.5s`) · HTTPS (`60s` / `≥16s`) | Web nhận số liệu trực tiếp; Firestore nhận mẫu `60s` + phiên phơi; ThingSpeak nhận 5 thông số (`≥16s`) | Web cập nhật đồng hồ đo; Firestore trả xác nhận lưu; ThingSpeak trả mã bản ghi (`Entry ID`) | Tuân thủ giới hạn nhịp gửi của Cloud, tách biệt tốc độ hiển thị và tốc độ lưu trữ |
+Tập tin cấu hình luồng xử lý và giao diện Web của máy chủ Node-RED được nộp kèm theo báo cáo là [21_24127100_24127437_24127573.json](./21_24127100_24127437_24127573.json).
 
 ---
 
-### 2.2. Luồng 2 — Điều khiển Từ xa, Xác thực Phiên & Ghép Phản hồi ACK (Downlink)
+## 2. Sơ đồ và phân tích luồng truyền – nhận dữ liệu trong hệ thống IoT
 
-![Luồng 2: Điều khiển từ xa, xác thực phiên và ghép phản hồi ACK](./images/luong_2_downlink_control_ack.png)
-
-**Các đối tượng tham gia:** `Web Dashboard`, `Máy chủ Node-RED (Cổng Điều Khiển)`, `MQTT Broker`, `Vi điều khiển ESP32`, `Cơ cấu chấp hành (Servo, Relay Quạt sấy, Đèn LED, LCD 1602)` và `4 Nút nhấn vật lý tại chỗ`.
-
-**Mô tả luồng dữ liệu gửi & nhận 2 chiều theo từng đối tượng:**
-1. **Web Dashboard ↔ Node-RED (Đăng nhập & Gửi lệnh qua WebSocket):**
-   - **Đăng nhập:** Web gửi email và mật khẩu lên Node-RED; nhận về kết quả xác thực, vai trò tài khoản (Khách hàng hoặc Quản trị viên), danh sách giàn phơi được phép quản lý và trạng thái đồng bộ gần nhất của giàn phơi.
-   - **Điều khiển:** Web gửi lệnh thao tác từ người dùng (Mở/Thu sào, Bật/Tắt quạt sấy, Chế độ Đèn, Chuyển Tự động/Thủ công, Đặt lại bộ đếm thời gian); nhận về kết quả thực thi thực tế từ thiết bị (Chấp nhận, Từ chối, Ngoại tuyến hoặc Quá thời gian chờ).
-2. **Node-RED ↔ MQTT Broker ↔ ESP32 (Lệnh điều khiển, Phản hồi ACK & Tín hiệu sống):**
-   - **Chiều gửi xuống:** Node-RED đóng gói lệnh điều khiển gửi tới đúng mã thiết bị ESP32 kèm mã định danh lệnh và thời hạn hiệu lực `5 giây`.
-   - **Chiều nhận về:** Ngay sau khi kiểm tra và thực thi, ESP32 gửi ngược gói xác nhận **ACK** (chấp nhận hay từ chối cùng trạng thái thực tế của thiết bị) về Node-RED để trả kết quả về đúng trình duyệt đang điều khiển. Song song đó, ESP32 gửi tín hiệu sống (**Heartbeat**) mỗi `10 giây` để báo đang trực tuyến; nếu ESP32 mất điện hoặc rớt mạng đột ngột, MQTT Broker tự phát tín hiệu ngoại tuyến (LWT) báo về Node-RED.
-3. **ESP32 ↔ Cơ cấu chấp hành, LCD & 4 Nút nhấn tại chỗ:**
-   - **Chiều gửi ra phần cứng:** ESP32 xuất xung điều khiển quay động cơ Servo kéo sào (`0°` thu vào / `90°` mở ra), đóng/ngắt Relay Quạt sấy và Đèn LED mái hiên, đồng thời gửi dữ liệu trạng thái hiển thị trực tiếp lên màn hình LCD 1602.
-   - **Chiều nhận tại chỗ:** ESP32 nhận trực tiếp tín hiệu từ 4 nút nhấn vật lý gắn trên khung giàn phơi (hoạt động độc lập kể cả khi rớt Wi-Fi) và đồng bộ trạng thái mới lên Web thông qua Luồng 1.
-
-**Nguyên tắc quan trọng:** Chỉ cho phép gửi lệnh khi đã xác thực tài khoản và thiết bị đang trực tuyến (tự khóa nút khi ngoại tuyến); lệnh không lưu giữ trên Broker và tự hủy sau `5 giây` để tránh lệnh trễ gây sào chạy bất thường; Web chờ xác nhận ACK thật mới cập nhật trạng thái nút; khóa không cho bật quạt sấy khi sào đang ngoài trời; yêu cầu xác nhận hộp thoại khi mở sào lúc trời xấu hoặc đặt lại bộ đếm.
-
-**Bảng tổng hợp dữ liệu Gửi & Nhận – Luồng 2:**
-
-| Chặng truyền (Gửi ↔ Nhận) | Giao thức / Kênh | Dữ liệu GỬI đi | Dữ liệu NHẬN về / Phản hồi | Nguyên tắc quan trọng |
-| :--- | :--- | :--- | :--- | :--- |
-| **Web Dashboard ↔ Node-RED** | WebSocket (2 chiều) | Thông tin đăng nhập (email, mật khẩu); lệnh điều khiển (Mở/Thu sào, Quạt, Đèn, Auto/Manual, Đặt lại bộ đếm) | Kết quả đăng nhập, vai trò, danh sách sào & trạng thái đồng bộ; kết quả thực thi thật (`Chấp nhận / Từ chối / Ngoại tuyến / Quá hạn`) | Xác thực **Scrypt**, giới hạn sai 5 lần/phút; hộp thoại xác nhận khi thời tiết xấu hoặc đặt lại bộ đếm |
-| **Node-RED ↔ MQTT Broker ↔ ESP32** | MQTT (`cmd`, `ack`, `heartbeat` `10s`, LWT) | Lệnh điều khiển kèm mã lệnh và thời hạn `5 giây` gửi xuống ESP32 | Gói **ACK** (kết quả + trạng thái thật), tín hiệu **Heartbeat** (`10s`) báo trực tuyến, tín hiệu **LWT** báo ngoại tuyến khi rớt nguồn | Lệnh không lưu giữ, tự hủy sau `5s`; khóa điều khiển khi ngoại tuyến; chờ ACK thật mới đổi giao diện |
-| **ESP32 ↔ Cơ cấu chấp hành, LCD & Nút nhấn** | PWM · Digital · I2C | Lệnh xoay Servo (`0°/90°`), bật/tắt Relay Quạt & Đèn LED, thông tin hiển thị LCD 1602 | Tín hiệu nhấn từ 4 nút vật lý tại chỗ trên giàn phơi (đồng bộ ngược lên Web qua Luồng 1) | Không cho bật quạt khi sào đang ngoài trời; vẫn tự thu sào và bấm nút tại chỗ bình thường khi mất Wi-Fi |
+Để làm rõ bản chất truyền và nhận dữ liệu giữa các thành phần trong hệ thống (cảm biến, vi điều khiển ESP32, cơ cấu chấp hành, bộ môi giới MQTT Broker, máy chủ Node-RED, giao diện Web và các dịch vụ đám mây), hệ thống được phân tích theo bốn luồng nghiệp vụ độc lập, sau đó tổng hợp thành một sơ đồ kiến trúc toàn hệ thống.
 
 ---
 
-### 2.3. Luồng 3 — Cảnh báo Khẩn cấp Đa kênh & Đăng ký QR PushSafer
+### 2.1. Luồng 1: Thu thập dữ liệu cảm biến, lưu trữ đám mây và ghi nhận phiên phơi
+
+![Luồng 1: Thu thập dữ liệu cảm biến, lưu trữ đám mây và ghi nhận phiên phơi](./images/luong_1_uplink_telemetry_cloud.png)
+
+**Các đối tượng tham gia:** Cảm biến nhiệt độ và độ ẩm DHT11, cảm biến mưa, cảm biến ánh sáng (quang trở LDR), vi điều khiển ESP32, MQTT Broker, máy chủ Node-RED, giao diện Web, Google Cloud Firestore và ThingSpeak Cloud.
+
+**Mô tả quá trình và nguyên tắc truyền – nhận dữ liệu theo từng thiết bị:**
+
+1. **Cảm biến nhiệt độ và độ ẩm DHT11 đến vi điều khiển ESP32:**
+   - *Nguyên tắc gửi:* Cảm biến DHT11 đo nhiệt độ và độ ẩm không khí xung quanh giàn phơi và truyền tín hiệu số một dây về ESP32 theo chu kỳ cố định 2,5 giây một lần (phù hợp với thời gian hồi đáp phần cứng của cảm biến).
+   - *Nguyên tắc nhận và thực hiện:* Vi điều khiển ESP32 tiếp nhận giá trị nhiệt độ và độ ẩm, kiểm tra phạm vi hợp lệ (nhiệt độ từ âm 10 đến 65 độ C, độ ẩm từ 0 đến 100 phần trăm). Nếu cảm biến đọc lỗi hoặc không phản hồi, ESP32 đánh dấu trạng thái cảm biến lỗi để cảnh báo trên hệ thống và tuyệt đối không gán số liệu giả.
+2. **Cảm biến mưa đến vi điều khiển ESP32:**
+   - *Nguyên tắc gửi:* Cảm biến mưa đo độ dẫn điện khi nước đọng trên bản mạch và truyền tín hiệu điện áp tương tự liên tục về chân đọc tương tự của ESP32 theo chu kỳ nhanh 250 mili-giây một lần nhằm phát hiện mưa tức thời.
+   - *Nguyên tắc nhận và thực hiện:* Vi điều khiển ESP32 lấy mẫu điện áp qua bộ lọc trung bình trượt 4 mẫu để chống nhiễu, sau đó quy đổi theo hai mốc hiệu chỉnh khô – ướt thành **mức ướt tương đối của đầu dò** từ 0 đến 100 phần trăm (không phải lưu lượng mưa tính bằng milimét) và phân ngưỡng khô, chuyển tiếp, ướt vừa hoặc ướt nhiều.
+3. **Cảm biến ánh sáng (quang trở LDR) đến vi điều khiển ESP32:**
+   - *Nguyên tắc gửi:* Quang trở LDR thay đổi điện trở theo cường độ sáng môi trường và truyền tín hiệu điện áp tương tự về ESP32 theo chu kỳ 250 mili-giây một lần.
+   - *Nguyên tắc nhận và thực hiện:* Vi điều khiển ESP32 lọc trung bình trượt 4 mẫu để loại nhiễu xung, quy đổi sang phần trăm ánh sáng từ 0 đến 100 phần trăm và áp dụng ngưỡng trễ sáng tối nhằm tránh bật tắt đèn chập chờn lúc chạng vạng.
+4. **Vi điều khiển ESP32 qua MQTT Broker đến máy chủ Node-RED:**
+   - *Nguyên tắc gửi:* Trên hai nhân xử lý độc lập, ESP32 tách việc đọc cảm biến với việc truyền mạng để rớt Wi-Fi không làm gián đoạn cơ cấu phần cứng, đồng thời lưu định kỳ tổng thời gian phơi vào bộ nhớ bền vững trên chip chống mất dữ liệu khi cúp điện. Dữ liệu được gửi qua hai kênh MQTT theo hai nguyên tắc khác nhau:
+     - *Kênh dữ liệu cảm biến định kỳ:* Gửi mỗi 2,5 giây một lần (hoặc gửi ngay khi trạng thái sào, quạt, đèn vừa thay đổi), luôn ưu tiên gói mới nhất.
+     - *Kênh bản tin phiên phơi:* Chỉ gửi theo sự kiện khi kết thúc một đợt phơi, khi đặt lại bộ đếm mẻ mới hoặc khi thiết bị khôi phục sau sự cố mất điện. Nếu kết nối Wi-Fi bị gián đoạn, ESP32 giữ bản tin trong bộ nhớ đệm và chỉ xóa sau khi gửi lên MQTT Broker thành công.
+   - *Nguyên tắc nhận và thực hiện:* Máy chủ Node-RED nhận toàn bộ bản tin từ MQTT Broker, kiểm tra định dạng hợp lệ và mã thiết bị, loại bỏ dữ liệu mô phỏng trước khi ghi xuống cơ sở dữ liệu thật, chuẩn hóa đơn vị hiển thị và phân phối sang ba đích nhận theo ba chu kỳ độc lập.
+5. **Máy chủ Node-RED đến giao diện Web:**
+   - *Nguyên tắc gửi:* Đẩy dữ liệu trực tiếp qua kết nối WebSocket theo chu kỳ 2,5 giây một lần ngay khi nhận gói cảm biến mới từ ESP32 để đảm bảo độ trễ hiển thị thấp nhất.
+   - *Nguyên tắc nhận và thực hiện:* Giao diện Web tiếp nhận dữ liệu liên tục mà không cần tải lại trang, thực hiện cập nhật các đồng hồ đo, thanh mức mưa, trạng thái sáng tối, vị trí sào, trạng thái quạt, đèn và đồng hồ đếm thời gian phơi.
+6. **Máy chủ Node-RED trao đổi với Google Cloud Firestore:**
+   - *Nguyên tắc gửi:* Chỉ gửi dữ liệu thật từ mạch (tuyệt đối chặn dữ liệu mô phỏng); lọc dữ liệu cảm biến theo chu kỳ 60 giây một mẫu để tránh lãng phí băng thông lưu trữ, đồng thời ghi ngay khi có bản tin chốt phiên phơi và cập nhật trạng thái hiện tại của giàn phơi.
+   - *Nguyên tắc nhận và thực hiện:* Google Cloud Firestore lưu trữ dữ liệu dài hạn phục vụ thống kê 24 giờ và gửi trả mã xác nhận lưu thành công về máy chủ Node-RED.
+7. **Máy chủ Node-RED trao đổi với ThingSpeak Cloud:**
+   - *Nguyên tắc gửi:* Chỉ gửi dữ liệu thật từ mạch với chu kỳ tối thiểu 16 giây một lần để tuân thủ giới hạn tốc độ ghi (15 giây) của nền tảng ThingSpeak.
+   - *Nguyên tắc nhận và thực hiện:* ThingSpeak Cloud lưu chuỗi dữ liệu năm thông số theo thời gian thực để vẽ biểu đồ trực tuyến và gửi trả mã số bản ghi vừa tạo về cho máy chủ Node-RED.
+
+**Bảng tổng hợp dữ liệu gửi và nhận trong Luồng 1:**
+
+| Đối tượng gửi và đối tượng nhận | Giao thức và kênh truyền | Dữ liệu gửi đi | Dữ liệu nhận được |
+| :--- | :--- | :--- | :--- |
+| Cảm biến DHT11 đến Vi điều khiển ESP32 | Tín hiệu số một dây | - Nhiệt độ không khí (°C)<br>- Độ ẩm tương đối (%) | - Giá trị nhiệt độ (°C)<br>- Giá trị độ ẩm (%)<br>- Cờ báo trạng thái cảm biến hợp lệ hoặc lỗi |
+| Cảm biến mưa đến Vi điều khiển ESP32 | Tín hiệu điện áp tương tự | - Điện áp đầu ra phản ánh độ ướt (V) | - Mức độ ướt sau quy đổi (%)<br>- Cấp độ mưa (khô, chuyển tiếp, mưa vừa, mưa lớn) |
+| Cảm biến ánh sáng LDR đến Vi điều khiển ESP32 | Tín hiệu điện áp tương tự | - Điện áp đầu ra phản ánh cường độ sáng (V) | - Mức ánh sáng sau quy đổi (%)<br>- Trạng thái trời sáng hoặc trời tối |
+| Vi điều khiển ESP32 qua MQTT Broker đến Máy chủ Node-RED *(dữ liệu cảm biến định kỳ)* | Giao thức MQTT | - Nhiệt độ (°C)<br>- Độ ẩm (%)<br>- Mức ướt đầu dò (%)<br>- Mức ánh sáng (%)<br>- Trạng thái ngày hoặc đêm<br>- Vị trí sào phơi (ngoài trời hoặc dưới hiên)<br>- Trạng thái quạt sấy (bật hoặc tắt)<br>- Trạng thái đèn mái hiên (bật hoặc tắt)<br>- Chế độ hoạt động (tự động hoặc thủ công)<br>- Thời gian phơi tích lũy (giây, phút)<br>- Tên mẻ phơi và tên phiên phơi<br>- Cường độ sóng Wi-Fi (dBm)<br>- Địa chỉ mạng của thiết bị | - Bộ thông số môi trường và trạng thái thiết bị đã kiểm tra hợp lệ<br>- Dữ liệu hiển thị chuẩn hóa phân phối tới Web, Firestore và ThingSpeak |
+| Vi điều khiển ESP32 qua MQTT Broker đến Máy chủ Node-RED *(bản tin phiên phơi)* | Giao thức MQTT | - Mã mẻ phơi và mã phiên phơi<br>- Loại sự kiện (chốt phiên, đặt lại mẻ, khôi phục mất điện)<br>- Thời điểm bắt đầu và kết thúc (ngày và giờ)<br>- Thời lượng đợt phơi (giây, phút)<br>- Tổng thời gian phơi của mẻ (giây, phút)<br>- Lý do thu sào | - Bản ghi chi tiết phiên phơi và tổng hợp mẻ đồ để lưu trữ lên cơ sở dữ liệu đám mây |
+| Máy chủ Node-RED đến Giao diện Web | Kết nối WebSocket | - Nhiệt độ (°C)<br>- Độ ẩm (%)<br>- Mức ướt đầu dò (%) và phân loại thời tiết<br>- Mức ánh sáng (%) và trạng thái ngày hoặc đêm<br>- Trạng thái sào, quạt sấy, đèn và chế độ hoạt động<br>- Tên phiên, tên mẻ và đồng hồ phơi (giờ:phút:giây)<br>- Cường độ sóng Wi-Fi (dBm) và địa chỉ mạng | - Các giá trị hiển thị trực tiếp trên đồng hồ vòng cung, thanh tiến trình, nhãn trạng thái và đồng hồ đếm thời gian phơi |
+| Máy chủ Node-RED trao đổi với Google Cloud Firestore | Giao thức HTTPS | - Mẫu môi trường theo chu kỳ 60 giây: nhiệt độ (°C), độ ẩm (%), mức ướt đầu dò (%), mức ánh sáng (%)<br>- Trạng thái hiện tại của giàn phơi<br>- Bản ghi chốt phiên phơi và tổng hợp mẻ đồ (giây, phút) | - Xác nhận lưu bản ghi thành công<br>- Mã định danh tài liệu đã lưu |
+| Máy chủ Node-RED trao đổi với ThingSpeak Cloud | Giao thức HTTPS | - Nhiệt độ (°C)<br>- Độ ẩm (%)<br>- Mức ướt đầu dò (%)<br>- Mức ánh sáng (%)<br>- Thời gian phơi tích lũy (phút)<br>- Chuỗi mô tả trạng thái thời tiết | - Mã số bản ghi vừa tạo trên kênh ThingSpeak (hoặc giá trị báo bỏ qua nếu chưa đủ khoảng cách 15 giây) |
+
+---
+
+### 2.2. Luồng 2: Điều khiển từng thiết bị, xác thực phiên và phản hồi trạng thái
+
+![Luồng 2: Điều khiển từng thiết bị, xác thực và phản hồi xác nhận](./images/luong_2_downlink_control_ack.png)
+
+**Các đối tượng tham gia:** Giao diện Web, máy chủ Node-RED (cổng điều khiển), MQTT Broker, vi điều khiển ESP32, động cơ Servo kéo sào, Relay quạt sấy đối lưu, đèn LED chiếu sáng mái hiên, màn hình LCD 1602 và hệ thống 4 nút nhấn vật lý tại chỗ.
+
+**Mô tả quá trình và nguyên tắc truyền – nhận theo từng nhóm điều khiển và từng thiết bị:**
+
+1. **Xác thực tài khoản và duy trì kết nối điều khiển (Giao diện Web, Máy chủ Node-RED, MQTT Broker và ESP32):**
+   - *Xác thực đăng nhập:* Khi người dùng đăng nhập, giao diện Web gửi địa chỉ email và mật khẩu qua kết nối WebSocket lên máy chủ Node-RED (không mở màn hình điều khiển trước khi được xác thực). Máy chủ Node-RED đối chiếu mật khẩu đã mã hóa bằng thuật toán Scrypt, áp dụng giới hạn tối đa 5 lần nhập sai trong một phút, sau đó trả về kết quả xác thực, vai trò tài khoản, danh sách giàn phơi được phép quản lý và trạng thái gần nhất của giàn phơi.
+   - *Giám sát kết nối trực tuyến:* Vi điều khiển ESP32 gửi tín hiệu sống định kỳ mỗi 10 giây qua MQTT để xác nhận đang hoạt động, đồng thời đăng ký sẵn bản tin báo ngoại tuyến trên MQTT Broker khi mất nguồn đột ngột. Máy chủ Node-RED theo dõi liên tục từng giây; nếu nhận tín hiệu ngoại tuyến hoặc quá 25 giây không thấy tín hiệu sống mới sẽ chuyển trạng thái sang ngoại tuyến và khóa toàn bộ nút điều khiển từ xa trên giao diện Web.
+   - *Nguyên tắc chung cho mọi lệnh điều khiển từ xa:* Node-RED chỉ gửi lệnh xuống MQTT Broker khi phiên đăng nhập còn hiệu lực và thiết bị đang trực tuyến; mỗi lệnh mang mã định danh riêng, thời hạn hiệu lực 5 giây và không lưu giữ lại trên Broker. Trong lúc chờ ESP32 phản hồi xác nhận, giao diện Web tạm khóa nút thao tác và chỉ cập nhật trạng thái mới sau khi nhận kết quả thực thi thật (quá 5 giây không thấy phản hồi sẽ báo hết thời gian chờ).
+2. **Luồng điều khiển Động cơ Servo kéo sào (Mở sào và Thu sào):**
+   - *Nguyên tắc gửi:* Khi người dùng bấm Mở sào hoặc Thu sào, giao diện Web gửi lệnh kèm mã thiết bị lên Node-RED để chuyển qua MQTT xuống ESP32. Riêng với thao tác Mở sào lúc thời tiết không thuận lợi (có mưa, độ ẩm cao, trời tối hoặc cảm biến lỗi), giao diện Web bắt buộc hiện hộp thoại yêu cầu người dùng xác nhận trước khi gửi lệnh; ngược lại thao tác Thu sào lúc đang mưa được gửi đi ngay lập tức.
+   - *Nguyên tắc nhận và thực hiện:* ESP32 kiểm tra hợp lệ và thời hạn 5 giây; nếu là lệnh Mở sào thì luôn ngắt Relay quạt sấy trước khi dịch chuyển cơ khí, sau đó xuất xung điều khiển PWM tần số 50 Hz thay đổi góc xoay từng bước mượt tới 90 độ (đẩy sào ra ngoài trời) hoặc 0 độ (kéo sào về dưới mái hiên). Động cơ Servo nhận xung PWM và quay trục kéo sào đến đúng vị trí, đồng thời ESP32 gửi ngay phản hồi xác nhận kèm vị trí sào thật qua Node-RED về giao diện Web.
+3. **Luồng điều khiển Relay Quạt sấy đối lưu (Bật, Tắt và Hẹn giờ sấy):**
+   - *Nguyên tắc gửi:* Giao diện Web gửi lệnh Bật hoặc Tắt quạt sấy (có thể kèm thời gian hẹn tắt tính bằng phút khi bật từ hộp thoại độ ẩm cao) qua Node-RED và MQTT xuống ESP32.
+   - *Nguyên tắc nhận và thực hiện:* ESP32 kiểm tra quy tắc an toàn bắt buộc là chỉ cho phép bật quạt khi sào đang nằm ở dưới mái hiên (nếu sào đang ngoài trời sẽ lập tức từ chối lệnh và gửi trả lý do từ chối về Web). Khi đủ điều kiện an toàn, ESP32 xuất tín hiệu số mức logic đóng hoặc ngắt tới mô-đun Relay; Relay thực hiện đóng mạch cấp nguồn 5 V cho quạt chạy hoặc ngắt mạch tắt quạt, sau đó ESP32 trả xác nhận trạng thái quạt thật về giao diện Web.
+4. **Luồng điều khiển Đèn LED chiếu sáng mái hiên (Tự động và Thủ công):**
+   - *Nguyên tắc gửi:* Giao diện Web gửi lệnh chọn chế độ đèn (Tự động theo ánh sáng hoặc Thủ công bật/tắt) qua Node-RED và MQTT xuống ESP32.
+   - *Nguyên tắc nhận và thực hiện:* Ở chế độ Tự động, ESP32 căn cứ trạng thái sáng tối từ quang trở LDR để tự xuất tín hiệu bật đèn khi trời tối và tắt đèn khi trời sáng; ở chế độ Thủ công, ESP32 xuất tín hiệu số mức logic theo đúng trạng thái bật hoặc tắt do người dùng chọn. Mạch đèn LED nhận mức logic để bật sáng hoặc tắt đèn mái hiên, đồng thời ESP32 gửi phản hồi xác nhận trạng thái đèn thật về giao diện Web.
+5. **Luồng chuyển Chế độ vận hành (Tự động hoặc Thủ công) và Đặt lại bộ đếm mẻ phơi:**
+   - *Nguyên tắc gửi:* Giao diện Web gửi lệnh chuyển đổi chế độ hoạt động hoặc lệnh Đặt lại bộ đếm mẻ mới (thao tác đặt lại bộ đếm luôn bắt buộc người dùng xác nhận qua hộp thoại trước khi gửi) qua Node-RED và MQTT xuống ESP32.
+   - *Nguyên tắc nhận và thực hiện:* ESP32 chuyển đổi chế độ xử lý tự động theo cảm biến hay theo thao tác thủ công; đối với lệnh Đặt lại bộ đếm, ESP32 chốt thời gian của mẻ phơi cũ, khởi tạo mã mẻ mới, đưa đồng hồ phơi về 0 giây, lưu vào bộ nhớ bền vững trên chip và gửi phản hồi xác nhận kèm thông tin mẻ mới về giao diện Web.
+6. **Luồng hiển thị trạng thái tại chỗ trên Màn hình LCD 1602:**
+   - *Nguyên tắc gửi:* Sau khi cảm biến cập nhật hoặc ngay khi hoàn tất bất kỳ lệnh điều khiển thiết bị nào ở trên, ESP32 gửi hai dòng ký tự trạng thái qua giao tiếp I2C tới màn hình LCD 1602 (có kiểm tra tình trạng đường truyền I2C để tự bỏ qua nếu màn hình ngắt kết nối mà không làm treo mạch).
+   - *Nguyên tắc nhận và thực hiện:* Màn hình LCD 1602 nhận hai dòng ký tự và hiển thị trực tiếp nhiệt độ, độ ẩm, vị trí sào, thời gian phơi và trạng thái kết nối Wi-Fi ngay trên thân giàn phơi.
+7. **Luồng điều khiển trực tiếp từ Hệ thống 4 nút nhấn vật lý tại chỗ:**
+   - *Nguyên tắc gửi:* Khi người dùng thao tác trực tiếp trên 4 nút cứng gắn tại khung giàn phơi (nút Mở sào, nút Thu sào, nút Đặt lại bộ đếm và nút Bật hoặc Tắt quạt), tiếp điểm nút nhấn gửi mức điện áp logic trực tiếp về chân đầu vào của ESP32.
+   - *Nguyên tắc nhận và thực hiện:* ESP32 đọc tín hiệu qua bộ khử nhiễu chống dội phím, thực thi ngay lập tức tới động cơ Servo, Relay quạt sấy hoặc bộ đếm mẻ phơi (hoạt động hoàn toàn độc lập ngay cả khi mất Wi-Fi), sau đó đồng bộ trạng thái mới lên giao diện Web thông qua Luồng 1.
+
+**Bảng tổng hợp dữ liệu gửi và nhận theo từng thiết bị trong Luồng 2:**
+
+| Thiết bị / Chức năng điều khiển và chặng truyền | Giao thức và kênh truyền | Dữ liệu gửi đi | Dữ liệu nhận được |
+| :--- | :--- | :--- | :--- |
+| **Xác thực đăng nhập**<br>*(Giao diện Web ↔ Máy chủ Node-RED)* | Kết nối WebSocket | - Địa chỉ email đăng nhập<br>- Mật khẩu tài khoản | - Kết quả xác thực (thành công hoặc lý do lỗi)<br>- Vai trò tài khoản (khách hàng hoặc quản trị viên)<br>- Danh sách mã thiết bị được phép quản lý<br>- Trạng thái đồng bộ gần nhất của giàn phơi |
+| **Giám sát kết nối trực tuyến**<br>*(ESP32 → MQTT Broker → Node-RED → Giao diện Web)* | Giao thức MQTT và WebSocket | - Mã thiết bị và mã phiên khởi động<br>- Trạng thái trực tuyến (chu kỳ 10 giây) hoặc ngoại tuyến (từ Broker khi mất nguồn)<br>- Cường độ sóng Wi-Fi (dBm)<br>- Địa chỉ mạng và thời gian hoạt động (giây) | - Trạng thái kết nối thực tế trên Web (trực tuyến hoặc ngoại tuyến)<br>- Mốc thời gian nhận tín hiệu gần nhất (giây) |
+| **Động cơ Servo kéo sào**<br>*(Web ↔ Node-RED ↔ MQTT ↔ ESP32 → Servo)* | WebSocket, MQTT và xung PWM | - Từ Web/Node-RED: mã lệnh, mã thiết bị, lệnh Mở sào hoặc Thu sào, cờ đã xác nhận hộp thoại, thời hạn hiệu lực (5 giây)<br>- Từ ESP32 đến Servo: xung PWM tần số 50 Hz tương ứng góc 90 độ (mở) hoặc 0 độ (thu) | - Servo xoay trục đưa sào ra ngoài trời (90 độ) hoặc thu về dưới mái hiên (0 độ)<br>- Web nhận phản hồi xác nhận (chấp nhận, từ chối hoặc quá hạn 5 giây) kèm vị trí sào thực tế |
+| **Relay Quạt sấy đối lưu**<br>*(Web ↔ Node-RED ↔ MQTT ↔ ESP32 → Relay Quạt)* | WebSocket, MQTT và tín hiệu số | - Từ Web/Node-RED: mã lệnh, mã thiết bị, lệnh Bật hoặc Tắt quạt, thời gian hẹn tắt (phút, nếu có), thời hạn hiệu lực (5 giây)<br>- Từ ESP32 đến Relay: tín hiệu mức logic đóng hoặc ngắt mạch | - Relay đóng nguồn 5 V cho quạt chạy hoặc ngắt nguồn tắt quạt<br>- Web nhận phản hồi xác nhận (chấp nhận hoặc từ chối kèm lý do nếu sào đang ở ngoài trời) cùng trạng thái quạt thực tế |
+| **Đèn LED chiếu sáng mái hiên**<br>*(Web ↔ Node-RED ↔ MQTT ↔ ESP32 → Đèn LED)* | WebSocket, MQTT và tín hiệu số | - Từ Web/Node-RED: mã lệnh, mã thiết bị, chế độ đèn (tự động hoặc thủ công), trạng thái Bật hoặc Tắt, thời hạn hiệu lực (5 giây)<br>- Từ ESP32 đến Đèn LED: tín hiệu mức logic bật hoặc tắt | - Đèn LED mái hiên bật sáng hoặc tắt theo chế độ đã chọn<br>- Web nhận phản hồi xác nhận kèm chế độ và trạng thái đèn thực tế |
+| **Chế độ vận hành và Bộ đếm mẻ phơi**<br>*(Web ↔ Node-RED ↔ MQTT ↔ ESP32)* | WebSocket và giao thức MQTT | - Mã lệnh, mã thiết bị, thời hạn hiệu lực (5 giây)<br>- Lệnh chuyển chế độ (Tự động hoặc Thủ công) hoặc lệnh Đặt lại bộ đếm kèm cờ đã xác nhận hộp thoại | - ESP32 chuyển chế độ vận hành hoặc chốt mẻ cũ và đặt lại đồng hồ về 0 giây<br>- Web nhận phản hồi xác nhận kèm chế độ hiện tại, mã mẻ mới và thời gian phơi (giây) |
+| **Màn hình LCD 1602**<br>*(Vi điều khiển ESP32 → LCD 1602)* | Giao tiếp nối tiếp I2C | - Hai dòng ký tự gồm nhiệt độ (°C), độ ẩm (%), vị trí sào, thời gian phơi (giờ:phút:giây) và trạng thái Wi-Fi | - Thông tin trạng thái hiển thị trực quan trên hai dòng màn hình LCD 1602 ngay tại giàn phơi |
+| **Hệ thống 4 nút nhấn vật lý tại chỗ**<br>*(4 Nút nhấn → Vi điều khiển ESP32)* | Tín hiệu số đầu vào | - Mức điện áp logic khi nhấn nút Mở sào, Thu sào, Đặt lại bộ đếm hoặc Bật/Tắt quạt tại chỗ | - Tín hiệu phím hợp lệ sau khử nhiễu giúp ESP32 điều khiển ngay Servo, Relay Quạt hoặc bộ đếm và đồng bộ trạng thái lên Web qua Luồng 1 |
+
+---
+
+### 2.3. Luồng 3: Cảnh báo khẩn cấp đa kênh và đăng ký nhận thông báo qua mã QR
 
 ![Luồng 3: Cảnh báo khẩn cấp đa kênh và đăng ký QR PushSafer](./images/luong_3_alerts_pushsafer_smtp.png)
 
-**Các đối tượng tham gia:** `Vi điều khiển ESP32`, `MQTT Broker`, `Máy chủ Node-RED`, `Google Cloud Firestore`, `Web Dashboard`, `Dịch vụ PushSafer & Ứng dụng Điện thoại`, `Máy chủ Gmail SMTP`.
+**Các đối tượng tham gia:** Vi điều khiển ESP32, MQTT Broker, máy chủ Node-RED, Google Cloud Firestore, giao diện Web, dịch vụ PushSafer, ứng dụng điện thoại PushSafer và máy chủ Gmail SMTP.
 
-**Mô tả luồng dữ liệu gửi & nhận theo từng đối tượng:**
-1. **ESP32 → MQTT Broker → Node-RED:**
-   - Khi phát hiện 1 trong 3 sự cố khẩn cấp (*Mưa ở chế độ Tự động* — đã tự thu sào; *Mưa ở chế độ Thủ công* — nhắc người dùng thu sào; *Độ ẩm cao kéo dài* — gợi ý bật quạt sấy), ESP32 gửi bản tin sự kiện gồm mã sự kiện, loại cảnh báo, mã thiết bị, thông số môi trường và thời gian phơi hiện tại lên Node-RED.
-2. **Node-RED → 4 kênh cảnh báo đồng thời (và phản hồi nhận về):**
-   - **Gửi lên Google Cloud Firestore (HTTPS):** Lưu nhật ký sự kiện cảnh báo phục vụ tra cứu lịch sử và nhận xác nhận đã lưu.
-   - **Gửi về Web Dashboard (WebSocket):** Đẩy tín hiệu hiển thị Banner đỏ cảnh báo mưa, thông báo nhanh hoặc mở hộp thoại gợi ý hẹn giờ bật quạt sấy (khi người dùng chọn thời lượng sấy, Web gửi lệnh bật quạt qua Luồng 2).
-   - **Gửi tới PushSafer → Ứng dụng Điện thoại (HTTPS):** Gửi tiêu đề, nội dung sự cố, âm báo/rung kèm mã nhóm (Group ID) riêng của giàn phơi để đẩy thông báo tới điện thoại người nhà; nhận phản hồi trạng thái gửi thành công hoặc mã lỗi từ PushSafer.
-   - **Gửi tới Gmail SMTP (SMTP/TLS):** Gửi email cảnh báo chi tiết (nguyên nhân, mẻ/phiên phơi, tổng giờ phơi, nhiệt/ẩm/mưa và khuyến nghị xử lý) tới đúng email chủ sở hữu; nhận xác nhận chuyển thư thành công từ máy chủ Gmail.
-3. **Ứng dụng Điện thoại ↔ Web Dashboard ↔ PushSafer (Đăng ký nhận cảnh báo qua mã QR):**
-   - Thành viên trong gia đình mở ứng dụng PushSafer quét mã QR hiển thị trên Web Dashboard để gửi yêu cầu đăng ký dạng khách (không cần tạo tài khoản) lên máy chủ PushSafer và nhận xác nhận tự động tham gia đúng nhóm (Group ID) của giàn phơi nhà mình.
+**Mô tả quá trình và nguyên tắc truyền – nhận dữ liệu theo từng thiết bị:**
 
-**Nguyên tắc quan trọng:** Cách ly hoàn toàn sự kiện mô phỏng (chỉ hiện thông báo thử trên Web, không gửi PushSafer/Email thật và không lưu Firestore); chống gửi trùng cùng một mã sự kiện; áp dụng khoảng nghỉ **15 phút** (Cooldown) chống spam; tự động thử lại tối đa **3 lần** khi gặp lỗi mạng tạm thời; định tuyến tách biệt hoàn toàn theo từng hộ gia đình qua Group ID riêng.
+1. **Vi điều khiển ESP32 qua MQTT Broker đến máy chủ Node-RED:**
+   - *Nguyên tắc gửi:* ESP32 chỉ phát bản tin sự kiện khi phát hiện một trong ba tình huống khẩn cấp: trời mưa ở chế độ Tự động (đã tự thu sào về góc 0 độ), trời mưa ở chế độ Thủ công (nhắc người dùng chủ động thu sào), hoặc độ ẩm môi trường duy trì ở mức cao kéo dài (gợi ý bật quạt sấy). Mỗi sự kiện được gắn mã sự kiện riêng và lưu vào hàng đợi bộ nhớ đệm nếu tạm thời mất kết nối Wi-Fi để gửi bù ngay khi có mạng.
+   - *Nguyên tắc nhận và thực hiện:* Máy chủ Node-RED nhận bản tin sự kiện, cách ly hoàn toàn dữ liệu mô phỏng (chỉ cho hiển thị thử trên Web, không ghi Firestore và không gửi PushSafer hay Email thật), lọc bỏ gói gửi trùng theo mã sự kiện, áp dụng thời gian nghỉ 15 phút giữa hai lần cảnh báo cùng loại trên cùng thiết bị để tránh gửi lặp liên tục, đồng thời tra cứu đúng địa chỉ email chủ sở hữu và mã nhóm cảnh báo riêng của giàn phơi đó.
+2. **Máy chủ Node-RED trao đổi với Google Cloud Firestore:**
+   - *Nguyên tắc gửi:* Chỉ gửi các sự kiện cảnh báo thật từ mạch (không gửi sự kiện mô phỏng) ngay sau khi vượt qua bước lọc trùng và giới hạn chu kỳ.
+   - *Nguyên tắc nhận và thực hiện:* Google Cloud Firestore lưu trữ bản ghi nhật ký sự kiện phục vụ tra cứu lịch sử 24 giờ và trả xác nhận đã lưu thành công về máy chủ Node-RED.
+3. **Máy chủ Node-RED trao đổi với giao diện Web:**
+   - *Nguyên tắc gửi:* Đẩy thông báo khẩn cấp tức thời qua kết nối WebSocket ngay khi nhận sự kiện từ thiết bị để người dùng đang mở trang Web nắm bắt ngay.
+   - *Nguyên tắc nhận và thực hiện:* Giao diện Web hiển thị dải cảnh báo màu đỏ đầu trang kèm thông báo nhanh khi có mưa; riêng với cảnh báo độ ẩm cao kéo dài mà quạt sấy đang tắt, giao diện tự mở hộp thoại gợi ý hẹn giờ bật quạt sấy (nếu người dùng xác nhận thời lượng tính bằng phút, Web gửi lệnh bật quạt qua Luồng 2).
+4. **Máy chủ Node-RED trao đổi với dịch vụ PushSafer để gửi tới ứng dụng điện thoại:**
+   - *Nguyên tắc gửi:* Gửi yêu cầu HTTPS sử dụng khóa xác thực lưu bí mật trên máy chủ tới đúng mã nhóm riêng của hộ gia đình sở hữu giàn phơi (đảm bảo hộ này không nhận nhầm cảnh báo của hộ khác); nếu gặp lỗi mạng tạm thời sẽ tự động gửi lại tối đa 3 lần theo cơ chế bất đồng bộ.
+   - *Nguyên tắc nhận và thực hiện:* Dịch vụ PushSafer đẩy thông báo rung chuông tới tất cả điện thoại đã đăng ký trong nhóm đó và gửi trả kết quả trạng thái gửi về máy chủ Node-RED.
+5. **Ứng dụng điện thoại trao đổi với giao diện Web và dịch vụ PushSafer (đăng ký nhận thông báo qua mã QR):**
+   - *Nguyên tắc gửi:* Mã QR chỉ được hiển thị trên giao diện Web sau khi người dùng đăng nhập đúng tài khoản sở hữu giàn phơi. Khi thành viên gia đình dùng ứng dụng PushSafer quét mã QR, ứng dụng gửi yêu cầu đăng ký thiết bị dạng khách kèm tên máy và mã nhóm lên máy chủ PushSafer mà không cần tạo tài khoản riêng.
+   - *Nguyên tắc nhận và thực hiện:* Máy chủ PushSafer cấp định danh thiết bị cho điện thoại và tự động thêm điện thoại đó vào đúng nhóm nhận cảnh báo của giàn phơi gia đình.
+6. **Máy chủ Node-RED trao đổi với máy chủ Gmail SMTP:**
+   - *Nguyên tắc gửi:* Gửi thư điện tử cảnh báo qua giao thức SMTP có mã hóa TLS tới đúng địa chỉ email chủ sở hữu đã liên kết với thiết bị; tự động thử lại tối đa 3 lần nếu máy chủ thư tạm thời lỗi kết nối.
+   - *Nguyên tắc nhận và thực hiện:* Máy chủ Gmail SMTP tiếp nhận nội dung thư, chuyển phát tới hộp thư người dùng và gửi trả mã xác nhận chuyển thư thành công về máy chủ Node-RED.
 
-**Bảng tổng hợp dữ liệu Gửi & Nhận – Luồng 3:**
+**Bảng tổng hợp dữ liệu gửi và nhận trong Luồng 3:**
 
-| Chặng truyền (Gửi ↔ Nhận) | Giao thức / Kênh | Dữ liệu GỬI đi | Dữ liệu NHẬN về / Phản hồi | Nguyên tắc quan trọng |
-| :--- | :--- | :--- | :--- | :--- |
-| **ESP32 → MQTT Broker → Node-RED** | MQTT (`event`) | Sự kiện khẩn cấp (Mưa Auto, Mưa Manual, Độ ẩm cao kéo dài) kèm mã sự kiện, thông số cảm biến & giờ phơi | Node-RED lọc nhiễu và định tuyến tới đúng email & mã nhóm của hộ sở hữu | Cách ly sự kiện mô phỏng; chống gửi trùng; **Cooldown 15 phút** chống spam |
-| **Node-RED ↔ Firestore / Web / PushSafer / Gmail** | HTTPS · WebSocket · SMTP/TLS | Nhật ký sự kiện lên Firestore; Banner/Hộp thoại hẹn giờ quạt về Web; thông báo đẩy theo **Group ID** tới PushSafer; Email chi tiết qua Gmail | Xác nhận lưu Firestore; phản hồi trạng thái từ PushSafer API & mã `250 OK` từ Gmail; lệnh hẹn giờ quạt từ người dùng Web | Thử lại tối đa **3 lần** khi lỗi mạng; tách biệt cảnh báo từng hộ theo Group ID riêng |
-| **App Điện thoại ↔ Web ↔ PushSafer** | Quét mã QR trên Web · HTTPS | App quét mã QR Guest (chứa tên thiết bị & Group ID) gửi đăng ký tới PushSafer | PushSafer cấp định danh khách và tự động thêm điện thoại vào đúng nhóm của giàn phơi | Không cần tạo tài khoản PushSafer riêng; chỉ hiển thị QR sau khi đăng nhập đúng chủ sào |
-
----
-
-### 2.4. Luồng 4 — Truy vấn Biểu đồ, Xác thực OTP, Mã QR & Quản trị Admin (REST API)
-
-![Luồng 4: Truy vấn biểu đồ, xác thực OTP, mã QR và quản trị Admin](./images/luong_4_rest_api_analytics_admin.png)
-
-**Các đối tượng tham gia:** `Web Dashboard (Khách hàng & Quản trị viên)`, `Máy chủ Node-RED (Cổng REST API)`, `Google Cloud Firestore`, `ThingSpeak Cloud`, `Máy chủ Gmail SMTP`.
-
-**Mô tả luồng dữ liệu gửi & nhận 2 chiều theo 4 nhóm dịch vụ (HTTP JSON):**
-1. **Khôi phục mật khẩu bằng mã OTP:**
-   - Web gửi địa chỉ email yêu cầu đặt lại mật khẩu lên Node-RED; Node-RED gửi mã OTP 6 chữ số tới email đó qua **Gmail SMTP** (nhận xác nhận gửi thư từ Gmail) và báo kết quả về Web.
-   - Người dùng nhập mã OTP và mật khẩu mới gửi lên Node-RED; sau khi kiểm tra hợp lệ, Node-RED cập nhật mật khẩu mới lên kho tài khoản (**Firestore**) và trả thông báo thành công về Web.
-2. **Truy vấn Biểu đồ lịch sử 24 giờ & ThingSpeak Cloud:**
-   - *Thống kê 24 giờ:* Web gửi yêu cầu kèm mã giàn phơi → Node-RED đọc dữ liệu cảm biến và phiên phơi 24 giờ gần nhất từ **Firestore** rồi trả về chuỗi số liệu nhiệt độ, độ ẩm, các khoảng trống mất mạng và tổng thời lượng phơi để Web vẽ 2 biểu đồ và xuất file CSV.
-   - *Dữ liệu ThingSpeak trực tiếp (cập nhật mỗi 15 giây):* Web gửi yêu cầu kèm số lượng mẫu cần xem (`20/60/120/200`) → Node-RED truy vấn dữ liệu từ kênh **ThingSpeak Cloud** rồi trả về danh sách 5 thông số môi trường, mã bản ghi và đường dẫn biểu đồ nhúng để Web hiển thị 3 biểu đồ tương tác, bảng tìm kiếm và xuất file CSV.
-3. **Quản trị hệ thống & Cấp phát thiết bị (Admin):**
-   - Quản trị viên gửi yêu cầu xem tổng quan toàn hệ thống, tra cứu thông tin theo email hoặc cấp phát tài khoản mới/gán giàn phơi/gán mã Group PushSafer → Node-RED đồng bộ dữ liệu 2 chiều với **Firestore**, tự động gửi email bàn giao tài khoản qua **Gmail SMTP** và trả danh sách cập nhật về giao diện quản trị.
-4. **Lấy mã QR PushSafer & Đồng bộ trạng thái:**
-   - Web gửi mã giàn phơi đang đăng nhập lên Node-RED và nhận về thông tin mã nhóm (Group ID) cùng mã khách để trình duyệt tự vẽ mã QR sắc nét; đồng thời gửi/nhận trạng thái đồng bộ của các cơ cấu chấp hành với máy chủ và Firestore.
-
-**Nguyên tắc quan trọng:** Node-RED đóng vai trò trung gian (Backend Proxy) giữ kín toàn bộ khóa API bí mật trên máy chủ, không lộ ra trình duyệt; phân quyền chặt chẽ giữa tài khoản Khách hàng và Quản trị viên; mã OTP 6 chữ số chỉ có hiệu lực `5 phút` và giới hạn `60 giây` giữa hai lần yêu cầu.
-
-**Bảng tổng hợp dữ liệu Gửi & Nhận – Luồng 4:**
-
-| Nhóm dịch vụ | Chặng truyền (Gửi ↔ Nhận) | Giao thức | Dữ liệu GỬI đi (Request) | Dữ liệu NHẬN về (Response) | Nguyên tắc quan trọng |
-| :--- | :--- | :--- | :--- | :--- | :--- |
-| **Khôi phục mật khẩu (OTP)** | Web ↔ Node-RED ↔ Gmail & Firestore | HTTP REST · SMTP/TLS | Yêu cầu gửi mã OTP theo email; gửi OTP + mật khẩu mới để đặt lại | Email mã OTP 6 số gửi tới người dùng; xác nhận đổi mật khẩu thành công trên hệ thống | OTP hiệu lực `5 phút`, giới hạn gửi lại `60 giây/lần` |
-| **Biểu đồ 24h & ThingSpeak** | Web ↔ Node-RED ↔ Firestore & ThingSpeak | HTTP REST (2 chiều) | Yêu cầu lịch sử 24 giờ theo mã thiết bị; yêu cầu số mẫu ThingSpeak (mỗi `15s`) | Dữ liệu biểu đồ 24h + khoảng trống mất mạng + tổng giờ phơi; dữ liệu 3 biểu đồ ThingSpeak + bảng tìm kiếm + xuất CSV | **Backend Proxy** giữ bí mật toàn bộ API Key trên máy chủ |
-| **Quản trị hệ thống (Admin)** | Web Admin ↔ Node-RED ↔ Firestore & Gmail | HTTP REST · SMTP/TLS | Yêu cầu xem tổng quan, tra cứu email, cấp phát tài khoản / gán sào / gán Group ID | Danh sách toàn bộ thiết bị & khách hàng, kết quả cấp phát đồng bộ Cloud & email bàn giao tự động | Phân quyền chặt chẽ, chỉ tài khoản Quản trị viên được truy cập |
-| **Mã QR & Đồng bộ trạng thái** | Web ↔ Node-RED ↔ Firestore | HTTP REST (2 chiều) | Yêu cầu thông tin tạo mã QR theo mã sào; gửi trạng thái cơ cấu chấp hành cần đồng bộ | Chuỗi thông tin để Web tự vẽ mã QR PushSafer; xác nhận đồng bộ trạng thái trên máy chủ & Cloud | Giấu khóa bí mật trên server, không gửi dữ liệu tạo QR qua dịch vụ bên thứ ba |
+| Đối tượng gửi và đối tượng nhận | Giao thức và kênh truyền | Dữ liệu gửi đi | Dữ liệu nhận được |
+| :--- | :--- | :--- | :--- |
+| Vi điều khiển ESP32 qua MQTT Broker đến Máy chủ Node-RED | Giao thức MQTT | - Mã sự kiện và loại cảnh báo (mưa tự động, mưa thủ công, độ ẩm cao kéo dài)<br>- Mã thiết bị<br>- Nhiệt độ (°C)<br>- Độ ẩm (%)<br>- Mức ướt đầu dò (%)<br>- Mã mẻ phơi và tổng thời gian đã phơi (giờ:phút:giây) | - Bản tin sự kiện đã qua kiểm tra hợp lệ, lọc trùng và định tuyến tới đúng email cùng mã nhóm cảnh báo của hộ sở hữu |
+| Máy chủ Node-RED trao đổi với Google Cloud Firestore | Giao thức HTTPS | - Mã sự kiện và loại cảnh báo<br>- Thời điểm xảy ra sự cố (ngày và giờ)<br>- Nhiệt độ (°C), độ ẩm (%), mức ướt đầu dò (%)<br>- Trạng thái gửi cảnh báo | - Xác nhận lưu nhật ký sự kiện thành công<br>- Mã định danh bản ghi đã lưu |
+| Máy chủ Node-RED trao đổi với Giao diện Web | Kết nối WebSocket | - Tiêu đề và nội dung cảnh báo khẩn cấp<br>- Loại cảnh báo (mưa hoặc độ ẩm cao kéo dài)<br>- Độ ẩm hiện tại (%) và tổng thời gian đã phơi (giờ:phút:giây) | - Thông báo hiển thị trên giao diện Web (dải cảnh báo đỏ hoặc hộp thoại hẹn giờ quạt sấy)<br>- Thời lượng hẹn giờ sấy do người dùng chọn (phút) nếu xác nhận bật quạt |
+| Máy chủ Node-RED trao đổi với Dịch vụ PushSafer và Ứng dụng điện thoại | Giao thức HTTPS | - Khóa xác thực máy chủ<br>- Mã nhóm nhận cảnh báo riêng của giàn phơi<br>- Tiêu đề và nội dung sự cố kèm nhiệt độ (°C), độ ẩm (%), mức ướt đầu dò (%)<br>- Cấu hình âm báo và rung | - Trạng thái gửi thông báo (thành công hoặc mã lỗi)<br>- Số lượt gửi còn lại trên tài khoản PushSafer<br>- Thông báo đẩy rung chuông hiển thị trên điện thoại thành viên gia đình |
+| Ứng dụng điện thoại qua Giao diện Web đến Dịch vụ PushSafer *(đăng ký QR)* | Quét mã QR và giao thức HTTPS | - Mã khách đăng ký từ máy chủ<br>- Tên điện thoại do người dùng đặt<br>- Mã nhóm riêng của giàn phơi | - Định danh thiết bị mới cấp cho điện thoại<br>- Xác nhận điện thoại đã tham gia đúng nhóm nhận cảnh báo |
+| Máy chủ Node-RED trao đổi với Máy chủ Gmail SMTP | Giao thức SMTP có mã hóa TLS | - Địa chỉ email người nhận (chủ sở hữu giàn phơi)<br>- Tiêu đề và nội dung thư HTML gồm mã nhóm, mã thiết bị, nguyên nhân sự cố, mẻ phơi, tổng giờ phơi (giờ:phút:giây), nhiệt độ (°C), độ ẩm (%), mức ướt đầu dò (%) và khuyến nghị xử lý | - Mã phản hồi xác nhận chuyển thư thành công từ máy chủ Gmail<br>- Mã định danh thư đã gửi |
 
 ---
 
-### 2.5. Sơ đồ Tổng hợp Truyền & Nhận Dữ liệu Toàn Hệ thống (Kết hợp 4 Luồng)
+### 2.4. Luồng 4: Truy vấn biểu đồ, khôi phục mật khẩu, mã QR và quản trị hệ thống
 
-Khi ghép toàn bộ **4 luồng (Uplink · Downlink · Cảnh báo · REST API)** vào chung một kiến trúc 5 tầng thống nhất, ta thu được sơ đồ truyền – nhận dữ liệu tổng thể của hệ thống **AeroDry IoT**:
+![Luồng 4: Truy vấn biểu đồ, xác thực OTP, mã QR và quản trị hệ thống](./images/luong_4_rest_api_analytics_admin.png)
+
+**Các đối tượng tham gia:** Giao diện Web (phân hệ khách hàng và phân hệ quản trị viên), máy chủ Node-RED, Google Cloud Firestore, ThingSpeak Cloud và máy chủ Gmail SMTP.
+
+**Mô tả quá trình và nguyên tắc truyền – nhận dữ liệu theo từng dịch vụ:**
+
+1. **Khôi phục mật khẩu bằng mã OTP qua email (Giao diện Web, máy chủ Node-RED, Gmail SMTP và Firestore):**
+   - *Nguyên tắc gửi:* Khi người dùng yêu cầu quên mật khẩu, giao diện Web gửi địa chỉ email qua HTTP; máy chủ Node-RED áp dụng giới hạn giãn cách tối thiểu 60 giây giữa hai lần yêu cầu để chống gửi thư rác và chỉ tạo mã OTP gồm 6 chữ số có thời hạn hiệu lực 5 phút. Ở bước đổi mật khẩu, giao diện Web chỉ gửi khi mật khẩu mới đạt độ dài tối thiểu 12 ký tự.
+   - *Nguyên tắc nhận và thực hiện:* Máy chủ Gmail SMTP gửi thư mã OTP đến người dùng và trả xác nhận chuyển thư về máy chủ Node-RED; khi nhận lại mã OTP cùng mật khẩu mới từ giao diện Web, Node-RED kiểm tra đúng mã còn hạn, mã hóa mật khẩu mới bằng thuật toán Scrypt, lưu đồng bộ vào kho tài khoản trên máy chủ và Firestore rồi trả kết quả đổi mật khẩu thành công về giao diện Web.
+2. **Truy vấn lịch sử 24 giờ (Giao diện Web, máy chủ Node-RED và Google Cloud Firestore):**
+   - *Nguyên tắc gửi:* Giao diện Web gửi yêu cầu lấy lịch sử 24 giờ theo đúng mã giàn phơi của tài khoản đang đăng nhập (khi mở trang hoặc bấm làm mới); máy chủ Node-RED dùng khóa kết nối bí mật lưu trên máy chủ để truy vấn dữ liệu từ Google Cloud Firestore.
+   - *Nguyên tắc nhận và thực hiện:* Máy chủ Node-RED tiếp nhận tập mẫu cảm biến và danh sách phiên phơi trong 24 giờ từ Firestore, tự động phát hiện các khoảng thời gian mất kết nối để ngắt đoạn biểu đồ thay vì tự nối nét sai lệch, tính tổng thời lượng phơi và trả về giao diện Web để vẽ hai biểu đồ thống kê và xuất tập tin CSV.
+3. **Truy vấn dữ liệu ThingSpeak trực tiếp (Giao diện Web, máy chủ Node-RED và ThingSpeak Cloud):**
+   - *Nguyên tắc gửi:* Giao diện Web tự động gửi yêu cầu tải dữ liệu theo chu kỳ 15 giây một lần (kèm số lượng mẫu người dùng chọn là 20, 60, 120 hoặc 200 mẫu); máy chủ Node-RED sử dụng khóa đọc giữ kín trên máy chủ để truy vấn từ kênh ThingSpeak Cloud nhằm không làm lộ khóa ra trình duyệt.
+   - *Nguyên tắc nhận và thực hiện:* ThingSpeak Cloud trả danh sách các bản ghi đã lưu; máy chủ Node-RED chuẩn hóa các trường nhiệt độ, độ ẩm, mức mưa, ánh sáng, thời gian phơi và đường dẫn biểu đồ gốc rồi trả về giao diện Web để hiển thị ba biểu đồ tương tác, cập nhật bảng tìm kiếm và xuất tập tin CSV.
+4. **Quản trị hệ thống và cấp phát thiết bị (Giao diện Quản trị, máy chủ Node-RED, Firestore và Gmail SMTP):**
+   - *Nguyên tắc gửi:* Chỉ tài khoản có vai trò Quản trị viên mới được phép truy cập và gửi yêu cầu xem tổng quan, tra cứu email khách hàng hoặc cấp phát tài khoản mới, gán thiết bị và gán mã nhóm cảnh báo PushSafer.
+   - *Nguyên tắc nhận và thực hiện:* Máy chủ Node-RED kiểm tra dữ liệu đầu vào, cập nhật đồng bộ hai chiều giữa kho tài khoản cục bộ và Google Cloud Firestore, tự động gửi thư điện tử bàn giao thông tin đăng nhập cho khách hàng mới qua Gmail SMTP (khi được chọn) và trả danh sách tổng quan đã cập nhật về trang Quản trị.
+5. **Lấy thông tin tạo mã QR PushSafer và đồng bộ trạng thái thiết bị (Giao diện Web, máy chủ Node-RED và Firestore):**
+   - *Nguyên tắc gửi:* Giao diện Web chỉ yêu cầu thông tin tạo mã QR cho đúng mã giàn phơi thuộc quyền sở hữu của người dùng đang đăng nhập; máy chủ Node-RED tuyệt đối giữ kín khóa riêng tư PushSafer trên máy chủ và chỉ gửi về thông tin định danh khách cùng mã nhóm. Đối với thay đổi cơ cấu chấp hành, giao diện Web gửi trạng thái mới để lưu đồng bộ.
+   - *Nguyên tắc nhận và thực hiện:* Giao diện Web nhận mã khách và mã nhóm để tự vẽ hình mã QR trực tiếp trên trình duyệt (không gửi dữ liệu sang dịch vụ tạo mã bên thứ ba), đồng thời nhận xác nhận trạng thái thiết bị đã được cập nhật vào bộ nhớ máy chủ và Google Cloud Firestore.
+
+**Bảng tổng hợp dữ liệu gửi và nhận trong Luồng 4:**
+
+| Dịch vụ và đối tượng trao đổi | Giao thức truyền | Dữ liệu gửi đi | Dữ liệu nhận được |
+| :--- | :--- | :--- | :--- |
+| Khôi phục mật khẩu OTP *(Giao diện Web, Node-RED, Gmail SMTP và Firestore)* | Giao thức HTTP và SMTP có mã hóa TLS | - Địa chỉ email yêu cầu cấp mã<br>- Mã OTP xác thực (6 chữ số)<br>- Mật khẩu mới (tối thiểu 12 ký tự) | - Thư điện tử chứa mã OTP (6 chữ số, hiệu lực 5 phút)<br>- Thời gian hiệu lực còn lại (giây)<br>- Kết quả đổi mật khẩu (thành công hoặc lý do lỗi) |
+| Truy vấn biểu đồ lịch sử 24 giờ *(Giao diện Web, Node-RED và Firestore)* | Giao thức HTTP và HTTPS | - Mã thiết bị giàn phơi<br>- Khung thời gian truy vấn (24 giờ) | - Chuỗi mẫu nhiệt độ (°C) và độ ẩm (%) theo thời gian<br>- Danh sách khoảng trống mất kết nối (giờ, phút)<br>- Danh sách phiên phơi và tổng thời gian phơi trong ngày (phút)<br>- Số lượng mẫu thống kê (mẫu) |
+| Truy vấn biểu đồ ThingSpeak trực tiếp *(Giao diện Web, Node-RED và ThingSpeak)* | Giao thức HTTP và HTTPS | - Số lượng bản ghi cần tải (20, 60, 120 hoặc 200 mẫu)<br>- Khóa đọc kênh bí mật (từ máy chủ lên ThingSpeak) | - Mã kênh và tổng số bản ghi đã lưu (bản ghi)<br>- Chuỗi bản ghi gồm nhiệt độ (°C), độ ẩm (%), mức ướt đầu dò (%), mức ánh sáng (%), thời gian phơi (phút) và mốc thời gian lưu (ngày và giờ)<br>- Đường dẫn biểu đồ nhúng gốc |
+| Quản trị hệ thống và cấp phát thiết bị *(Giao diện Admin, Node-RED, Firestore và Gmail)* | Giao thức HTTP, HTTPS và SMTP | - Yêu cầu lấy danh sách tổng quan hệ thống<br>- Địa chỉ email cần tra cứu<br>- Hồ sơ cấp phát: họ tên, email, mật khẩu, vai trò, danh sách mã thiết bị được gán và mã nhóm cảnh báo PushSafer | - Tổng số thiết bị, số thiết bị trực tuyến và tổng số tài khoản<br>- Danh sách chi tiết thiết bị và chủ sở hữu<br>- Kết quả tra cứu khách hàng (đã tồn tại hay mới)<br>- Xác nhận cấp phát đồng bộ lên Firestore và kết quả gửi thư bàn giao qua Gmail |
+| Tạo mã QR PushSafer và đồng bộ trạng thái *(Giao diện Web, Node-RED và Firestore)* | Giao thức HTTP và HTTPS | - Mã giàn phơi đang đăng nhập (khi lấy thông tin QR)<br>- Trạng thái sào, quạt sấy, đèn, chế độ hoạt động, thời gian phơi (giây) và thời gian hẹn tắt quạt (giây) khi đồng bộ | - Trạng thái cấu hình PushSafer, mã khách và mã nhóm để trình duyệt tự vẽ mã QR<br>- Xác nhận đã đồng bộ trạng thái lên máy chủ và Google Cloud Firestore kèm mốc thời gian cập nhật |
+
+---
+
+### 2.5. Sơ đồ tổng hợp truyền và nhận dữ liệu toàn hệ thống
+
+Khi kết hợp toàn bộ bốn luồng dữ liệu trên vào một kiến trúc thống nhất gồm tầng thiết bị phần cứng, tầng trung gian truyền tin MQTT, máy chủ xử lý Node-RED, giao diện Web và tầng dịch vụ đám mây, ta thu được sơ đồ truyền và nhận dữ liệu tổng thể của hệ thống AeroDry IoT như hình dưới đây.
 
 ![Sơ đồ tổng hợp truyền và nhận dữ liệu hệ thống AeroDry IoT](./images/so_do_truyen_nhan_du_lieu_iot.png)
 
-*(File vector gốc chất lượng in ấn: [`images/so_do_truyen_nhan_du_lieu_iot.svg`](./images/so_do_truyen_nhan_du_lieu_iot.svg))*
-
 ---
 
-### 2.6. Tổng kết xuyên suốt 4 luồng dữ liệu
+### 2.6. Bảng tổng hợp khái quát các luồng dữ liệu trong hệ thống
 
-| Luồng | Đối tượng tham gia chính | Kênh / Giao thức | Trọng tâm dữ liệu GỬI & NHẬN |
+| Luồng dữ liệu | Các đối tượng chính tham gia | Giao thức truyền tin | Nội dung trọng tâm truyền và nhận |
 | :--- | :--- | :--- | :--- |
-| **Luồng 1**<br>*(Uplink & Cloud)* | Cảm biến → ESP32 → MQTT → Node-RED ↔ Web / Firestore / ThingSpeak | Digital/ADC · MQTT · WebSocket · HTTPS | Gửi số liệu môi trường (`2.5s`) & bản tin phiên phơi; cập nhật Web (`2.5s`), lưu Firestore (`60s`) & ThingSpeak (`≥16s`) và nhận xác nhận lưu |
-| **Luồng 2**<br>*(Điều khiển & ACK)* | Web ↔ Node-RED ↔ MQTT ↔ ESP32 ↔ Servo/Quạt/Đèn/LCD & Nút nhấn | WebSocket · MQTT · PWM/Digital/I2C | Gửi đăng nhập & lệnh điều khiển có hạn `5s`; nhận xác nhận **ACK** thật, tín hiệu sống **Heartbeat** (`10s`) / **LWT** ngoại tuyến và tín hiệu 4 nút nhấn tại chỗ |
-| **Luồng 3**<br>*(Cảnh báo & QR)* | ESP32 → MQTT → Node-RED ↔ Firestore / Web / PushSafer (App ĐT) / Gmail | MQTT · HTTPS · WebSocket · SMTP/TLS · QR | Gửi sự kiện mưa / độ ẩm cao kéo dài tới 4 kênh cảnh báo (kèm phản hồi & tự thử lại ≤ 3 lần); App ĐT quét QR đăng ký đúng nhóm hộ gia đình |
-| **Luồng 4**<br>*(REST API)* | Web (Khách & Admin) ↔ Node-RED ↔ Firestore / ThingSpeak / Gmail | HTTP REST · SMTP/TLS | Gửi/nhận yêu cầu OTP 6 số, truy vấn biểu đồ 24h & ThingSpeak (`15s`), lấy mã QR PushSafer và quản trị cấp phát thiết bị Admin |
+| Luồng 1: Thu thập cảm biến và lưu trữ đám mây | Cảm biến (DHT11, Mưa, LDR), ESP32, MQTT Broker, Node-RED, Web, Firestore, ThingSpeak | Tín hiệu số và tương tự, MQTT, WebSocket, HTTPS | Truyền số liệu cảm biến định kỳ 2,5 giây và bản tin chốt phiên phơi từ ESP32 lên Node-RED; cập nhật giao diện Web (2,5 giây), lưu Firestore (60 giây và từng phiên) và ThingSpeak (tối thiểu 16 giây) kèm phản hồi xác nhận lưu. |
+| Luồng 2: Điều khiển từ xa và phản hồi thiết bị | Giao diện Web, Node-RED, MQTT Broker, ESP32, Servo, Relay Quạt, Đèn LED, LCD 1602, 4 Nút nhấn vật lý | WebSocket, MQTT, xung PWM, tín hiệu số, I2C | Xác thực đăng nhập và gửi lệnh điều khiển từ Web xuống ESP32 (hiệu lực 5 giây); ESP32 điều khiển cơ cấu chấp hành, hiển thị LCD, đọc 4 nút nhấn tại chỗ và gửi trả xác nhận thực thi cùng tín hiệu duy trì kết nối mỗi 10 giây. |
+| Luồng 3: Cảnh báo khẩn cấp đa kênh và mã QR | ESP32, MQTT Broker, Node-RED, Firestore, Giao diện Web, PushSafer, Ứng dụng điện thoại, Gmail SMTP | MQTT, HTTPS, WebSocket, SMTP/TLS, mã QR | ESP32 phát sự kiện khi gặp mưa hoặc độ ẩm cao kéo dài; Node-RED lọc trùng, giới hạn chu kỳ 15 phút, lưu nhật ký Firestore và gửi đồng thời tới Web, ứng dụng điện thoại (theo mã nhóm đăng ký qua QR) và thư điện tử Gmail kèm cơ chế thử lại tối đa 3 lần. |
+| Luồng 4: Truy vấn biểu đồ, mã OTP và quản trị | Giao diện Web (Khách hàng và Quản trị), Node-RED, Firestore, ThingSpeak, Gmail SMTP | HTTP, HTTPS, SMTP/TLS | Trao đổi hai chiều phục vụ khôi phục mật khẩu bằng mã OTP 6 chữ số qua email, truy vấn biểu đồ lịch sử 24 giờ và dữ liệu ThingSpeak 15 giây, lấy thông tin vẽ mã QR và quản lý cấp phát thiết bị dành cho quản trị viên. |
 
 ---
 
-## 3. GIAO DIỆN WEB VÀ MÔ TẢ CÁC CHỨC NĂNG CỦA WEB
+## 3. Giao diện Web và mô tả các chức năng của hệ thống
 
-Web Dashboard được truy cập tại địa chỉ `http://localhost:1880/ui`, xây dựng theo kiến trúc **Single-Page Application (SPA)** tích hợp trực tiếp trong Node-RED, hỗ trợ **Responsive** (máy tính, tablet, điện thoại) và chuyển đổi **Chế độ Sáng / Tối (Light / Dark Mode)** tức thì.
+Giao diện Web của hệ thống AeroDry IoT được tích hợp trực tiếp trong máy chủ Node-RED, thiết kế theo mô hình ứng dụng một trang, tương thích linh hoạt với màn hình máy tính, máy tính bảng và điện thoại di động, đồng thời hỗ trợ chuyển đổi trực tiếp giữa chế độ nền Sáng và chế độ nền Tối.
 
-### 3.1. Màn hình Đăng nhập & Khôi phục mật khẩu qua Email OTP
+### 3.1. Chức năng đăng nhập và khôi phục mật khẩu qua email OTP
 
-| Màn hình Đăng nhập | Màn hình Quên mật khẩu (Email OTP) |
+| Màn hình Đăng nhập | Màn hình Quên mật khẩu qua Email OTP |
 | :---: | :---: |
 | ![Màn hình đăng nhập](./screenshots/01_login.png) | ![Màn hình quên mật khẩu OTP](./screenshots/02_forgot_password.png) |
 
-**Chức năng chính:**
-- **Xác thực bảo mật Scrypt:** Mật khẩu được băm bằng thuật toán **Scrypt** kèm muối ngẫu nhiên (salt), chống lộ thông tin và giới hạn **tối đa 5 lần nhập sai / phút** (chống dò mật khẩu).
-- **Thông báo lỗi rõ ràng & thân thiện:** Phân biệt lỗi chưa nhập đủ trường, sai email hay sai mật khẩu; có nút hiện/ẩn mật khẩu.
-- **Khôi phục mật khẩu bằng Email OTP 6 chữ số:** Người dùng nhập email → hệ thống gửi mã OTP 6 chữ số qua Gmail SMTP (hiệu lực 5 phút, giới hạn 60s/lần gửi lại) → nhập OTP + mật khẩu mới (≥ 12 ký tự) để tự đặt lại mật khẩu.
-- **Tự động phân luồng theo vai trò (RBAC):** Đăng nhập tài khoản **Khách hàng** sẽ mở thẳng Bảng điều khiển giàn phơi của riêng hộ đó; đăng nhập tài khoản **Quản trị viên (`admin`)** sẽ mở thẳng **Cổng Quản Trị Hệ Thống**.
+**Các chức năng chính:**
+- **Xác thực tài khoản an toàn:** Mật khẩu người dùng được lưu trữ dưới dạng mã hóa một chiều kèm chuỗi ngẫu nhiên (thuật toán Scrypt) và giới hạn tối đa 5 lần nhập sai trong một phút nhằm ngăn chặn dò mật khẩu trái phép.
+- **Thông báo trạng thái rõ ràng:** Hệ thống phân biệt cụ thể các trường hợp thiếu thông tin, sai địa chỉ email hoặc sai mật khẩu, đồng thời cung cấp nút ẩn hoặc hiện mật khẩu tiện lợi.
+- **Khôi phục mật khẩu bằng mã OTP 6 chữ số:** Khi người dùng quên mật khẩu, hệ thống gửi mã xác thực 6 chữ số qua dịch vụ Gmail SMTP (hiệu lực trong 5 phút và giới hạn 60 giây giữa hai lần yêu cầu) để người dùng tự đặt lại mật khẩu mới có độ dài tối thiểu 12 ký tự.
+- **Tự động điều hướng theo vai trò:** Tài khoản khách hàng sau khi đăng nhập sẽ vào thẳng bảng điều khiển giàn phơi của gia đình mình; tài khoản quản trị viên sẽ được chuyển tới cổng quản trị toàn hệ thống.
 
 ---
 
-### 3.2. Bảng điều khiển trung tâm (Chế độ Sáng & Chế độ Tối)
+### 3.2. Bảng điều khiển trung tâm (chế độ Sáng và chế độ Tối)
 
 ![Bảng điều khiển trung tâm - Chế độ Sáng](./screenshots/03_dashboard_light.png)
 
 ![Bảng điều khiển trung tâm - Chế độ Tối](./screenshots/04_dashboard_dark.png)
 
-**Bố cục thanh tiêu đề trải rộng toàn màn hình (3 cụm rõ ràng):**
-- **Trái:** Logo AeroDry & trạng thái trực tuyến.
-- **Giữa-trái:** Các nút chuyển nhanh `Điều khiển` · `ThingSpeak` · `Cảnh báo ĐT` (mở Popup mã QR PushSafer).
-- **Phải:** Nút chuyển đổi `Sáng / Tối` (tự lưu vào `localStorage`, đồng bộ lại màu lưới/chữ của toàn bộ biểu đồ), Email tài khoản đang đăng nhập, Badge mã thiết bị (`Thiết bị: esp32_01`) và nút `Đăng xuất`.
+**Bố cục thanh tiêu đề trải rộng toàn màn hình:**
+- **Khu vực bên trái:** Hiển thị tên hệ thống AeroDry và trạng thái kết nối.
+- **Khu vực điều hướng trung tâm:** Các nút chuyển nhanh giữa trang Điều khiển, trang biểu đồ ThingSpeak và hộp thoại Cảnh báo điện thoại (mã QR PushSafer).
+- **Khu vực bên phải:** Nút chuyển đổi giao diện Sáng hoặc Tối (tự động ghi nhớ tùy chọn trên trình duyệt và đồng bộ lại bảng màu của toàn bộ biểu đồ), địa chỉ email tài khoản đang đăng nhập, nhãn mã thiết bị đang quản lý và nút Đăng xuất.
 
-**Bố cục nội dung chính (3 cột giám sát & điều khiển + Khối thống kê 24 giờ):**
-1. **Cột 1 – Thiết bị & Chế độ:**
-   - Đồng hồ đo cường độ sóng Wi-Fi (`RSSI dBm`), địa chỉ IP nội bộ ESP32, trạng thái kết nối thực theo Heartbeat (`ONLINE` / `OFFLINE` / `MÔ PHỎNG`).
-   - Công tắc chuyển **Chế độ Tự động (Auto) / Thủ công (Manual)**.
-   - **Chế độ Mô phỏng (Simulation Mode):** Cho phép kiểm thử 4 kịch bản thời tiết (*Nắng ráo*, *Ẩm kéo dài*, *Mưa lớn*, *Trời tối / Trời sáng*) ngay trên Web mà **cách ly tuyệt đối dữ liệu thật** trên Cloud Firestore & ThingSpeak.
-2. **Cột 2 – Môi trường & Bộ đếm thời gian phơi:**
-   - Đồng hồ vòng cung hiển thị thời gian thực **Nhiệt độ (°C)** và **Độ ẩm (%)** (hiển thị rõ `—` khi DHT11 lỗi, không giả số liệu).
-   - Thanh tiến trình **Độ ướt mưa (%)** với phân cấp trực quan (*Khô* `<15%`, *Đang ướt* `15–49%`, *Ướt nhiều* `≥50%`).
-   - Badge **Ánh sáng (LDR)**: hiển thị trực quan `☀️ Trời sáng · 95%` hoặc `🌙 Trời tối · 15%`.
-   - Badge vị trí **Giàn phơi** (`Ngoài trời` / `Dưới hiên`).
-   - **Khung Đếm Thời Gian Phơi Kỹ Thuật Số:** Hiển thị **Tên phiên phơi & Mẻ đồ** (`Phiên phơi #1 · Đang phơi` · `Mẻ #1`), mốc giờ Mở/Thu gần nhất, đồng hồ `HH:MM:SS` và nút **Đặt lại bộ đếm** (bắt đầu mẻ mới).
-3. **Cột 3 – Điều khiển tức thời:**
-   - Nút **Mở sào** (đưa ra phơi `90°`), nút **Thu sào** (đưa vào mái hiên `0°`), công tắc **Quạt sấy gió** (chỉ cho bật khi sào đang ở dưới mái hiên, tự động tắt quạt nếu mở sào ra ngoài), công tắc **Đèn ban công** (hỗ trợ chế độ Tự động theo ánh sáng hoặc Thủ công).
-   - **Cơ chế chống thao tác mù (No Optimistic UI):** Khi chạy mạch thật, bấm nút sẽ khóa nút tạm thời và chờ gói `ACK` xác nhận từ ESP32 (timeout 5 giây); tự khóa toàn bộ điều khiển khi thiết bị `OFFLINE`.
-4. **Phần dưới – Thống kê 24 giờ (Firestore):**
-   - **Biểu đồ đường Nhiệt độ & Độ ẩm (24 giờ)** (2 trục tung độc lập, tự phát hiện và ghi chú khoảng trống mất mạng thay vì tự nối nét bịa số liệu).
-   - **Biểu đồ cột Thời lượng các đợt phơi (Phút)** kèm tổng thời gian phơi trong 24h.
-   - Tích hợp nút **Làm mới**, **Xuất CSV** (tải dữ liệu báo cáo về máy) và nút chuyển nhanh sang **ThingSpeak**.
+**Bố cục nội dung chính gồm ba cột giám sát – điều khiển và khu vực thống kê 24 giờ:**
+1. **Cột thiết bị và chế độ vận hành:**
+   - Hiển thị cường độ sóng Wi-Fi, địa chỉ mạng cục bộ của mạch ESP32 và trạng thái kết nối thực tế (Trực tuyến, Ngoại tuyến hoặc Chế độ mô phỏng).
+   - Công tắc chuyển đổi giữa chế độ Tự động và chế độ Thủ công.
+   - Bảng chế độ mô phỏng tích hợp cho phép kiểm thử bốn kịch bản thời tiết (nắng ráo, độ ẩm cao kéo dài, mưa lớn, ngày và đêm) ngay trên giao diện mà vẫn cách ly hoàn toàn với dữ liệu thật trên đám mây.
+2. **Cột thông số môi trường và bộ đếm thời gian phơi:**
+   - Hai đồng hồ vòng cung hiển thị nhiệt độ và độ ẩm theo thời gian thực (hiển thị ký hiệu gạch ngang khi cảm biến DHT11 lỗi, không hiển thị số liệu giả).
+   - Thanh tiến trình biểu diễn phần trăm mức ướt tương đối của đầu dò cảm biến mưa theo ba cấp độ trực quan (khô dưới 15 phần trăm, đang ướt từ 15 đến 49 phần trăm và ướt nhiều từ 50 phần trăm trở lên).
+   - Nhãn hiển thị mức ánh sáng ngày hoặc đêm từ quang trở LDR và vị trí hiện tại của giàn phơi (ngoài trời hoặc dưới mái hiên).
+   - Khung đồng hồ kỹ thuật số hiển thị tên phiên phơi, mã mẻ đồ, mốc thời gian mở sào và thu sào gần nhất, tổng thời gian phơi tích lũy theo định dạng giờ – phút – giây và nút Đặt lại bộ đếm để bắt đầu mẻ phơi mới.
+3. **Cột điều khiển thiết bị tức thời:**
+   - Các nút Mở sào (đẩy ra ngoài trời ở góc 90 độ), Thu sào (kéo vào mái hiên ở góc 0 độ), công tắc Quạt sấy gió (chỉ cho phép bật khi sào đang ở dưới mái hiên và tự tắt khi đẩy sào ra ngoài) và công tắc Đèn mái hiên (hỗ trợ cả chế độ tự động theo ánh sáng lẫn điều khiển thủ công).
+   - Khi vận hành với mạch thật, nút điều khiển được khóa tạm thời để chờ xác nhận phản hồi thật từ vi điều khiển ESP32 (tối đa 5 giây) và tự động khóa toàn bộ bảng điều khiển khi thiết bị ngoại tuyến.
+4. **Khu vực thống kê 24 giờ từ Google Cloud Firestore:**
+   - Biểu đồ đường biểu diễn biến thiên nhiệt độ và độ ẩm trong 24 giờ gần nhất với hai trục tung độc lập, có khả năng tự phát hiện và đánh dấu khoảng trống mất mạng thay vì tự nối nét sai lệch.
+   - Biểu đồ cột thống kê thời lượng từng đợt phơi (tính bằng phút) cùng tổng thời gian phơi trong ngày.
+   - Cung cấp các nút Làm mới dữ liệu, Xuất tập tin CSV phục vụ lưu trữ báo cáo và nút chuyển nhanh sang trang phân tích ThingSpeak.
 
 ---
 
-### 3.3. Cơ chế An toàn Tương tác: Hộp thoại Xác nhận Thời tiết & Hẹn giờ Quạt sấy
+### 3.3. Cơ chế tương tác an toàn và hỗ trợ sấy thông minh
 
-| Hộp thoại Cảnh báo Thời tiết Không phù hợp | Hộp thoại Hẹn giờ Quạt sấy khi Độ ẩm cao |
+| Hộp thoại xác nhận khi thời tiết không phù hợp | Hộp thoại hẹn giờ quạt sấy khi độ ẩm cao kéo dài |
 | :---: | :---: |
 | ![Hộp thoại xác nhận khi thời tiết xấu](./screenshots/05_weather_confirm_dialog.png) | ![Hộp thoại hẹn giờ quạt sấy](./screenshots/06_humidity_fan_dialog.png) |
 
-**Các tính năng an toàn & hỗ trợ thông minh:**
-- **Banner cảnh báo mưa khẩn cấp:** Xuất hiện nổi bật ở đầu trang ngay khi phát hiện mưa lớn, kèm thông báo Toast.
-- **Hộp thoại xác nhận thông minh (Reusable Confirmation Dialog):**
-  - Khi trời đang **mưa / cảm biến ướt (≥15%)**, **độ ẩm cao (≥85%)**, **trời tối/ban đêm**, hoặc **lỗi DHT11**: nếu người dùng bấm **Mở sào** (đẩy đồ ra ngoài), Web lập tức chặn lại và hiện hộp thoại liệt kê chi tiết các điều kiện thời tiết bất lợi để người dùng xác nhận có chắc chắn muốn đẩy sào ra hay không.
-  - Ngược lại, khi bấm **Thu sào** lúc trời đang mưa, lệnh thực thi ngay lập tức không gây cản trở.
-  - Khi bấm **Đặt lại bộ đếm**, Web **luôn** hiện hộp thoại xác nhận hiển thị thời gian hiện tại và nhắc rõ lịch sử mẻ cũ vẫn được lưu lại.
-- **Hộp thoại gợi ý bật quạt sấy đối lưu (Độ ẩm cao kéo dài):** Khi độ ẩm duy trì cao kéo dài mà quạt đang tắt, Web bật hộp thoại cho phép chọn nhanh mức hẹn giờ (**1 phút Demo / 15 phút / 30 phút** hoặc tự nhập số phút tùy ý), hiển thị bộ đếm ngược và tự động tắt quạt khi hết giờ.
+**Các tính năng hỗ trợ an toàn cho người dùng:**
+- **Dải cảnh báo mưa khẩn cấp:** Xuất hiện nổi bật ngay đầu trang kèm thông báo nhanh khi thiết bị phát hiện mưa lớn.
+- **Hộp thoại xác nhận thao tác thông minh:**
+  - Khi trời đang mưa hoặc cảm biến ướt từ 15 phần trăm trở lên, độ ẩm cao từ 85 phần trăm trở lên, trời tối hoặc cảm biến DHT11 đang lỗi: nếu người dùng bấm Mở sào, giao diện Web sẽ chặn tạm thời và hiển thị hộp thoại liệt kê rõ các yếu tố thời tiết bất lợi để người dùng xác nhận lại trước khi thực thi.
+  - Khi trời đang mưa mà người dùng bấm Thu sào, lệnh được gửi thực thi ngay lập tức mà không gây gián đoạn.
+  - Khi người dùng bấm Đặt lại bộ đếm, hệ thống luôn hiển thị hộp thoại xác nhận kèm thời gian đã phơi hiện tại và thông báo rõ dữ liệu của mẻ phơi cũ vẫn được lưu lại trong lịch sử.
+- **Hộp thoại gợi ý hẹn giờ quạt sấy đối lưu:** Khi độ ẩm môi trường duy trì ở mức cao kéo dài trong lúc quạt sấy đang tắt, giao diện Web tự động mở hộp thoại cho phép người dùng chọn nhanh thời gian sấy (1 phút thử nghiệm, 15 phút, 30 phút hoặc nhập số phút tùy ý), hiển thị bộ đếm ngược và tự động tắt quạt khi hết giờ.
 
 ---
 
-### 3.4. Đăng ký Nhận cảnh báo Điện thoại qua Mã QR PushSafer (Theo từng Thiết bị)
+### 3.4. Chức năng đăng ký nhận cảnh báo điện thoại bằng mã QR theo thiết bị
 
 ![Hộp thoại Mã QR PushSafer theo thiết bị](./screenshots/07_pushsafer_qr_dialog.png)
 
-**Chức năng nổi bật:**
-- Mỗi mạch ESP32 được gán **1 PushSafer Group ID riêng** (ví dụ `esp32_01` → `gs6213`, `esp32_02` → `gs6215`) nhưng dùng chung 1 tài khoản PushSafer trung tâm.
-- Mã QR được **tự vẽ ngay trên trình duyệt** (SVG sắc nét, nền trắng cố định kể cả ở Dark Mode, không gửi key ra dịch vụ tạo ảnh QR bên thứ ba) và **chỉ hiển thị sau khi đăng nhập đúng tài khoản sở hữu sào**.
-- Người dùng có thể **tự gõ tên điện thoại** (ví dụ *"Điện thoại Tiến"*, *"Máy của Mẹ"*) → mã QR tự động cập nhật theo thời gian thực theo chuẩn `<GUEST_ID>|<Tên_Điện_Thoại>|<GroupID>`.
-- Thành viên trong gia đình chỉ cần tải app **PushSafer** (không cần tạo tài khoản) → quét mã QR trên màn hình Web → điện thoại tự động đăng ký dạng Guest và tham gia đúng Group của giàn phơi đó để nhận cảnh báo mưa.
+**Các đặc điểm nổi bật:**
+- Mỗi mạch giàn phơi được gán một mã nhóm PushSafer riêng biệt nhưng dùng chung một tài khoản quản trị trung tâm, đảm bảo cảnh báo của hộ gia đình nào chỉ gửi tới đúng thành viên của hộ đó.
+- Mã QR được trình duyệt tự vẽ trực tiếp dưới dạng đồ họa vector sắc nét (giữ nền trắng cố định kể cả khi bật chế độ nền Tối, không gửi thông tin ra dịch vụ tạo mã bên thứ ba) và chỉ hiển thị sau khi người dùng đăng nhập đúng tài khoản sở hữu giàn phơi.
+- Người dùng có thể nhập trực tiếp tên điện thoại muốn đăng ký để mã QR tự động cập nhật ngay lập tức. Thành viên trong gia đình chỉ cần cài ứng dụng PushSafer và quét mã QR trên màn hình Web để tự động tham gia đúng nhóm nhận thông báo mà không cần tạo tài khoản.
 
 ---
 
-### 3.5. Trang Biểu đồ & Dữ liệu ThingSpeak Cloud (Cập nhật Live 15 giây)
+### 3.5. Trang phân tích biểu đồ và dữ liệu ThingSpeak trực tiếp
 
-![Trang biểu đồ & dữ liệu ThingSpeak Live 15s](./screenshots/08_thingspeak_analytics.png)
+![Trang biểu đồ và dữ liệu ThingSpeak Live 15s](./screenshots/08_thingspeak_analytics.png)
 
-**Chức năng chính:**
-- **Tự động đồng bộ mỗi 15 giây** kèm đồng hồ đếm ngược trực quan (`15s → 0s`), cho phép chọn số mẫu tải về (`20 / 60 / 120 / 200 mẫu`), làm mới thủ công, mở trực tiếp kênh ThingSpeak và **Xuất CSV** toàn bộ bản ghi.
-- **3 thẻ KPI tổng quan:** Channel ID (`#3610219`), Tổng số bản ghi (`Entry ID`), và Thời điểm & trạng thái cập nhật gần nhất.
-- **Hệ thống 3 biểu đồ tương tác chi tiết** (có thể chuyển đổi linh hoạt giữa chế độ **Biểu đồ Web Chart.js** và **Biểu đồ gốc nhúng Iframe từ ThingSpeak**):
-  1. **Nhiệt độ (°C) & Độ ẩm (%)** (2 trục Y độc lập).
-  2. **Mức mưa (%)** (tách riêng trực quan).
-  3. **Ánh sáng (%)** (tách riêng trực quan).
-- **Bảng dữ liệu Database (ThingSpeak Feeds):** Hiển thị đầy đủ các bản ghi đã lưu kèm **ô tìm kiếm lọc tức thì** theo `Entry ID`, thời gian lưu hoặc trạng thái thời tiết.
+**Các chức năng chính:**
+- **Tự động cập nhật mỗi 15 giây:** Tích hợp bộ đếm ngược trực quan từ 15 giây về 0 giây, cho phép người dùng chọn số lượng mẫu tải về (20, 60, 120 hoặc 200 mẫu), làm mới thủ công, mở trực tiếp kênh ThingSpeak gốc và xuất toàn bộ dữ liệu ra tập tin CSV.
+- **Ba thẻ chỉ số tổng quan:** Hiển thị mã kênh ThingSpeak, tổng số bản ghi đã lưu trữ và thời điểm cập nhật gần nhất.
+- **Ba biểu đồ phân tích trực quan** (cho phép chuyển đổi giữa biểu đồ tương tác vẽ trực tiếp trên Web và biểu đồ gốc nhúng từ ThingSpeak):
+  1. Biểu đồ Nhiệt độ và Độ ẩm với hai trục tung độc lập.
+  2. Biểu đồ Mức ướt đầu dò (%) riêng biệt theo thời gian.
+  3. Biểu đồ Mức ánh sáng riêng biệt theo thời gian.
+- **Bảng dữ liệu chi tiết:** Liệt kê toàn bộ các bản ghi đã lưu kèm ô tìm kiếm lọc nhanh theo mã bản ghi, thời gian lưu hoặc trạng thái thời tiết.
 
 ---
 
-### 3.6. Cổng Quản Trị Hệ Thống & Cấp Phát Thiết Bị (Admin Portal)
+### 3.6. Cổng quản trị hệ thống và cấp phát thiết bị
 
 ![Cổng Quản Trị Hệ Thống Admin](./screenshots/09_admin_portal.png)
 
-**Chức năng chính (dành riêng cho tài khoản Quản trị viên):**
-- **Thống kê tổng quan hệ thống:** Tổng số giàn phơi đã đăng ký trên Cloud, số thiết bị đang kết nối, và tổng số tài khoản khách hàng.
-- **Bảng quản lý Thiết bị & Khách hàng sở hữu:** Hiển thị danh sách toàn bộ sào (`esp32_01` → `esp32_04`), trạng thái kết nối, email & họ tên chủ sở hữu, tích hợp **ô tìm kiếm tức thì** và nút **Cấp phát / Sửa** nạp nhanh thông tin xuống biểu mẫu.
-- **Biểu mẫu Cấp phát & Đồng bộ Cloud:**
-  - Tự động tra cứu email khách hàng (nhận diện khách cũ hay khách mới; cho phép giữ nguyên mật khẩu cũ khi chỉ thêm/bớt thiết bị).
-  - Gán hoặc gỡ nhiều thiết bị cho 1 khách hàng.
-  - Gán **PushSafer Group / Device ID** riêng (vd `gs6213`) để hệ thống tự định tuyến cảnh báo và tự tạo mã QR cho hộ gia đình đó.
-  - Tự sinh mật khẩu mạnh ngẫu nhiên và tự động gửi **Email biên bản bàn giao** qua Gmail SMTP.
+**Các chức năng dành riêng cho tài khoản quản trị viên:**
+- **Thống kê tổng quan:** Hiển thị tổng số giàn phơi đã đăng ký trên hệ thống đám mây, số thiết bị đang kết nối và tổng số tài khoản khách hàng.
+- **Bảng quản lý thiết bị và chủ sở hữu:** Liệt kê toàn bộ các giàn phơi trong hệ thống kèm trạng thái kết nối, họ tên và địa chỉ email chủ sở hữu, hỗ trợ ô tìm kiếm nhanh và nút chọn để nạp thông tin xuống biểu mẫu chỉnh sửa.
+- **Biểu mẫu cấp phát và đồng bộ đám mây:**
+  - Tự động tra cứu địa chỉ email để nhận diện khách hàng cũ hay khách hàng mới, cho phép giữ nguyên mật khẩu hiện tại khi chỉ cần thêm hoặc bớt thiết bị.
+  - Hỗ trợ gán nhiều giàn phơi cho cùng một khách hàng và cấu hình mã nhóm PushSafer riêng cho từng hộ gia đình.
+  - Hỗ trợ tạo mật khẩu mạnh ngẫu nhiên và tự động gửi thư điện tử bàn giao thông tin tài khoản cho khách hàng qua Gmail SMTP.
 
 ---
 
-### 3.7. Kiến trúc Luồng Node-RED Backend (5 Tab Chức năng)
+### 3.7. Tổ chức luồng xử lý phía máy chủ Node-RED
 
 ![Giao diện Node-RED 5 Tab theo luồng](./screenshots/10_nodered_5tabs_editor.png)
 
-Toàn bộ luồng xử lý phía server trong [`21_24127100_24127437_24127573.json`](./21_24127100_24127437_24127573.json) được tổ chức thành **5 Tab theo luồng nghiệp vụ** có khung Group phân màu rõ ràng, liên kết liên tab bằng cặp `link in / link out` (không chéo dây):
-1. **Tab 1 – Thu thập Uplink & Telemetry:** Thu thập dữ liệu cảm biến `2.5s` → Web UI, lọc `60s` → Firestore, lọc `16s` → ThingSpeak; luồng riêng chốt phiên phơi `session` (chống mất dữ liệu khi rớt mạng).
-2. **Tab 2 – Cổng Điều Khiển & Giao diện Web:** Giao diện `ui_stitch_webapp` kết nối tập trung qua 1 cổng kiểm soát bảo mật duy nhất (`ControlGateway`: xác thực phiên, ghép ACK, Heartbeat, Watchdog 1s, Device Shadow).
-3. **Tab 3 – Cảnh báo & Thông báo đa kênh:** Xử lý sự kiện khẩn cấp, chống gửi trùng `event_id`, Cooldown 15 phút, Retry ≤ 3 lần, đẩy thông báo PushSafer & Gmail SMTP.
-4. **Tab 4 – Cổng REST API Backend:** 10 endpoint HTTP REST phục vụ Auth OTP, Lịch sử 24h, ThingSpeak, PushSafer QR, Admin Portal và Device Shadow.
-5. **Tab 5 – Nhóm Widget Giao diện nền (Legacy):** Tách gọn các widget nền cũ để các luồng chính thông thoáng và dễ bảo trì.
+Toàn bộ luồng xử lý phía máy chủ trong tập tin [21_24127100_24127437_24127573.json](./21_24127100_24127437_24127573.json) được phân chia khoa học thành năm thẻ (Tab) theo từng nhóm chức năng có khung màu phân loại rõ ràng và kết nối liên thẻ bằng các nút liên kết nhằm tránh chéo dây:
+1. **Thẻ 1 – Thu thập dữ liệu cảm biến và phiên phơi:** Nhận bản tin định kỳ 2,5 giây để cập nhật giao diện Web, lọc 60 giây lưu Google Cloud Firestore, lọc tối thiểu 16 giây đẩy ThingSpeak và nhánh riêng ghi nhận phiên phơi.
+2. **Thẻ 2 – Cổng điều khiển và giao diện Web:** Chứa giao diện Web trung tâm nối qua cổng điều khiển tập trung xử lý xác thực đăng nhập, phát lệnh MQTT, ghép phản hồi xác nhận, giám sát tín hiệu sống và đồng bộ trạng thái thiết bị.
+3. **Thẻ 3 – Cảnh báo và thông báo đa kênh:** Tiếp nhận sự kiện khẩn cấp từ mạch ESP32, lọc trùng, áp dụng chu kỳ nghỉ 15 phút, thực hiện thử lại tối đa 3 lần khi lỗi mạng và đẩy thông báo tới Firestore, Web, PushSafer và Gmail SMTP.
+4. **Thẻ 4 – Dịch vụ truy vấn và quản trị:** Cung cấp 10 cổng giao tiếp HTTP phục vụ khôi phục mật khẩu qua OTP, truy vấn lịch sử 24 giờ, đọc dữ liệu ThingSpeak, tạo thông tin mã QR PushSafer, quản trị cấp phát thiết bị và đồng bộ trạng thái.
+5. **Thẻ 5 – Các thành phần giao diện nền:** Tách riêng các thành phần hiển thị nền của Node-RED giúp bốn thẻ xử lý chính luôn gọn gàng và dễ bảo trì.
 
 ---
 
-## 4. ĐÁNH GIÁ ĐỘ PHỨC TẠP CỦA WEBSITE
+## 4. Đánh giá độ phức tạp của hệ thống Web
 
-Website **AeroDry IoT** **không phải là một trang dashboard hiển thị đơn giản**, mà là một **ứng dụng Web IoT hoàn chỉnh, độ phức tạp cao với nhiều lớp bảo mật và tính năng hỗ trợ thực tế**:
+Qua kiến trúc và hệ thống tính năng đã xây dựng, có thể khẳng định website **AeroDry IoT** **không phải là một trang hiển thị số liệu IoT đơn giản**, mà là một **ứng dụng Web IoT hoàn chỉnh có độ phức tạp cao**, tích hợp đầy đủ các lớp bảo mật, kiểm soát độ tin cậy và trải nghiệm người dùng thực tế.
 
-| Tiêu chí đánh giá | Web IoT đơn giản (mức cơ bản) | Web AeroDry IoT (Nhóm 21) |
+| Tiêu chí đánh giá | Website IoT mức đơn giản | Hệ thống Web AeroDry IoT (Nhóm 21) |
 | :--- | :--- | :--- |
-| **1. Xác thực & Phân quyền** | Không có đăng nhập hoặc mật khẩu hardcode đơn giản. | **Đa vai trò (Customer / Admin)**, băm mật khẩu **Scrypt + salt**, chống brute-force (5 lần/phút), **Quên mật khẩu bằng Email OTP 6 số** (hiệu lực 5 phút). |
-| **2. Độ tin cậy điều khiển** | Bấm nút là đổi màu UI ngay dù mạch tắt nguồn/rớt mạng. | **Cổng Điều Khiển Tập Trung (Control Gateway):** chỉ cho điều khiển khi có Heartbeat live, gắn `cmd_id` + `TTL 5s` chống lệnh rác/replay, **chờ ACK thật từ ESP32**, tự khóa khi `OFFLINE`. |
-| **3. Đa thiết bị & Đồng bộ trạng thái** | Chỉ dùng được 1 mạch, F5 trang là mất trạng thái. | **Quản lý đa thiết bị & đa tài khoản** (cách ly hoàn toàn trạng thái giữa `esp32_01`, `esp32_02`...), có **Device Shadow** tính ngầm thời gian phơi & khôi phục trạng thái khi đăng nhập lại. |
-| **4. Lưu trữ & Phân tích dữ liệu** | Chỉ xem số tức thời, tắt trang là mất lịch sử. | **Phân tích Cloud kép:** Thống kê 24h từ **Firestore** (tự phát hiện khoảng trống mất mạng) + Trang **ThingSpeak Live 15s** (3 biểu đồ tách biệt, chuyển đổi Chart.js/Iframe, bảng tìm kiếm, **Xuất CSV**). |
-| **5. Cảnh báo đa kênh & Trải nghiệm người dùng** | Chỉ hiện chữ trên web. | Cảnh báo đồng thời **Popup Web + PushSafer (điện thoại) + Email SMTP**, chống gửi trùng `event_id` & cooldown 15 phút; tích hợp **Mã QR PushSafer tự động theo từng thiết bị** để người nhà quét nhận báo. |
-| **6. An toàn thao tác (UX Safety)** | Bấm là chạy, dễ bấm nhầm khi trời mưa hoặc xóa nhầm bộ đếm. | **Hộp thoại xác nhận thông minh** (cảnh báo chi tiết khi đẩy sào ra lúc trời mưa/ẩm cao/ban đêm; luôn xác nhận khi đặt lại bộ đếm) + **Hộp thoại hẹn giờ quạt sấy** khi độ ẩm cao kéo dài. |
-| **7. Chế độ Mô phỏng cách ly** | Không có hoặc mô phỏng làm bẩn luôn dữ liệu thật. | **Simulation Mode tích hợp** với 4 kịch bản thời tiết + chuyển ngày/đêm, **cách ly 100% khỏi Firestore, ThingSpeak và Email/PushSafer thật**. |
-| **8. Giao diện & Khả năng mở rộng** | Cố định 1 màu, vỡ giao diện trên điện thoại. | Thiết kế hiện đại, **Responsive PC/Mobile**, **Light/Dark Mode**, đi kèm **Cổng Quản Trị Admin** cấp phát tài khoản & thiết bị trực quan không cần sửa code. |
-| **9. Kiểm thử tự động** | Chỉ test tay. | Bộ kiểm thử tự động gồm **41 kịch bản kiểm thử đơn vị & tích hợp** cùng **10 kịch bản kiểm thử đầu-cuối (End-to-End)** chạy trên Node-RED thật và MQTT broker cục bộ đều đạt **PASS 100%**. |
+| 1. Xác thực và phân quyền | Không có đăng nhập hoặc dùng mật khẩu cố định đơn giản. | Phân quyền đa vai trò (Khách hàng và Quản trị viên), mã hóa mật khẩu bằng thuật toán Scrypt, giới hạn tối đa 5 lần nhập sai mỗi phút và tích hợp quy trình khôi phục mật khẩu bằng mã OTP 6 chữ số qua email. |
+| 2. Độ tin cậy khi điều khiển | Bấm nút là đổi màu giao diện ngay cả khi mạch đã tắt nguồn hoặc mất mạng. | Điều khiển tập trung qua một cổng kiểm soát duy nhất: chỉ gửi lệnh khi thiết bị còn tín hiệu sống, mỗi lệnh có thời hạn 5 giây, chờ phản hồi xác nhận thật từ ESP32 mới cập nhật giao diện và tự động khóa nút khi ngoại tuyến. |
+| 3. Quản lý đa thiết bị và đồng bộ trạng thái | Chỉ hỗ trợ một mạch duy nhất, tải lại trang sẽ mất trạng thái đang hoạt động. | Quản lý đồng thời nhiều giàn phơi và nhiều tài khoản khách hàng độc lập, tự động đồng bộ trạng thái và thời gian phơi tích lũy trên máy chủ và đám mây khi người dùng đăng nhập lại. |
+| 4. Lưu trữ và phân tích dữ liệu | Chỉ hiển thị giá trị tức thời, không có lịch sử hoặc biểu đồ chi tiết. | Tích hợp hệ thống phân tích đám mây kép gồm thống kê 24 giờ từ Firestore (tự phát hiện khoảng trống mất kết nối) và trang ThingSpeak tự động cập nhật mỗi 15 giây với ba biểu đồ tách biệt, bảng tìm kiếm và chức năng xuất tập tin CSV. |
+| 5. Cảnh báo đa kênh và tiện ích đăng ký | Chỉ hiển thị dòng chữ cảnh báo trên trình duyệt. | Cảnh báo đồng thời trên giao diện Web, thông báo đẩy điện thoại qua PushSafer và thư điện tử Gmail SMTP; lọc trùng sự kiện, giới hạn chu kỳ 15 phút và tích hợp tạo mã QR riêng theo từng giàn phơi giúp người nhà quét nhận thông báo nhanh chóng. |
+| 6. An toàn thao tác cho người dùng | Cho phép bấm trực tiếp mọi nút, dễ bấm nhầm mở sào khi đang mưa hoặc xóa nhầm bộ đếm. | Trang bị hộp thoại xác nhận thông minh liệt kê chi tiết điều kiện thời tiết bất lợi khi mở sào, luôn xác nhận khi đặt lại bộ đếm và cung cấp hộp thoại gợi ý hẹn giờ tắt quạt sấy khi độ ẩm cao kéo dài. |
+| 7. Chế độ mô phỏng kiểm thử | Không có chế độ mô phỏng hoặc mô phỏng làm lẫn dữ liệu thử nghiệm vào cơ sở dữ liệu thật. | Tích hợp sẵn chế độ mô phỏng bốn kịch bản thời tiết ngay trên Web nhưng cách ly tuyệt đối khỏi Firestore, ThingSpeak và các kênh gửi cảnh báo thật. |
+| 8. Giao diện và khả năng mở rộng | Bố cục cố định một màu, khó sử dụng trên điện thoại và phải sửa mã nguồn khi thêm thiết bị mới. | Giao diện hiện đại tương thích đa thiết bị, hỗ trợ chế độ Sáng và Tối, đi kèm Cổng Quản Trị cho phép cấp phát tài khoản, gán thêm giàn phơi và gán nhóm cảnh báo trực quan mà không cần sửa mã nguồn. |
+| 9. Kiểm thử tự động | Chỉ kiểm tra thủ công bằng thao tác tay. | Xây dựng bộ kiểm thử tự động gồm 41 kịch bản kiểm thử đơn vị và tích hợp cùng 10 kịch bản kiểm thử đầu – cuối chạy trên máy chủ Node-RED và MQTT Broker thực tế, tất cả đều đạt kết quả thành công hoàn toàn. |

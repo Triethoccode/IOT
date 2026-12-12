@@ -14,7 +14,7 @@ const defaultConfig = require('./config');
 const DEFAULT_FIELD_SCHEMA = [
   { key: 'field1', index: 1, defaultName: 'Nhiệt độ (°C)', unit: '°C', sourceKey: 'temperature_c' },
   { key: 'field2', index: 2, defaultName: 'Độ ẩm (%)', unit: '%', sourceKey: 'humidity_pct' },
-  { key: 'field3', index: 3, defaultName: 'Mức mưa (%)', unit: '%', sourceKey: 'wet_percent' },
+  { key: 'field3', index: 3, defaultName: 'Mức ướt đầu dò (%)', unit: '%', sourceKey: 'wet_percent' },
   { key: 'field4', index: 4, defaultName: 'Ánh sáng (%)', unit: '%', sourceKey: 'light_percent' },
   { key: 'field5', index: 5, defaultName: 'Thời gian phơi (phút)', unit: 'phút', sourceKey: 'drying_minutes' },
 ];
