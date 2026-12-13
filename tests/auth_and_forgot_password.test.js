@@ -203,7 +203,10 @@ test('NotificationService: multi-device PushSafer routing (isolates alerts per d
   });
 
   const pushCalls = [];
-  const notify = new NotificationService({}, {
+  const notify = new NotificationService({
+    deviceId: 'esp32_01',
+    pushsafer: { privateKey: 'TEST_PUSHSAFER_KEY', deviceId: 'phone_owner' },
+  }, {
     firestoreService: fsService,
     pushSender: async (content) => {
       pushCalls.push(content);
@@ -247,7 +250,11 @@ test('NotificationService: multi-device PushSafer routing (isolates alerts per d
     event_code: 'AUTO_RAIN_RETRACT',
   });
   assert.equal(resOwner.pushsafer.ok, true);
-  assert.ok(pushCalls[2].pushDeviceId && pushCalls[2].pushDeviceId.length > 0);
+  assert.deepEqual(pushCalls.map(call => call.pushDeviceId), [
+    'phone_customer_a',
+    'phone_customer_c',
+    'phone_owner',
+  ]);
 });
 
 test('NotificationService: generates per-device PushSafer Guest QR URL and Node-RED exposes /api/pushsafer/qr', async () => {
