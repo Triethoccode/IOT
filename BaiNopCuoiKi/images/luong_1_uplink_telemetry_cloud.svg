@@ -1,0 +1,121 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1440 416" width="1440" height="416">
+  <defs>
+    <style>
+      .bg { fill: #f8fafc; }
+      .h1 { font-family: 'Segoe UI', Arial, sans-serif; font-size: 21px; font-weight: 800; fill: #ffffff; }
+      .h2 { font-family: 'Segoe UI', Arial, sans-serif; font-size: 13px; font-weight: 600; fill: #bae6fd; }
+      .ct { font-family: 'Segoe UI', Arial, sans-serif; font-size: 15px; font-weight: 800; fill: #ffffff; }
+      .item { font-family: 'Segoe UI', Arial, sans-serif; font-size: 13.5px; fill: #1e293b; font-weight: 500; }
+      .albl { font-family: 'Segoe UI', Arial, sans-serif; font-size: 12.5px; font-weight: 800; }
+      .asub { font-family: 'Segoe UI', Arial, sans-serif; font-size: 11.5px; fill: #475569; font-weight: 600; }
+    </style>
+    <filter id="sh" x="-4%" y="-4%" width="108%" height="114%">
+      <feDropShadow dx="0" dy="4" stdDeviation="6" flood-color="#0f172a" flood-opacity="0.08"/>
+    </filter>
+    <marker id="a-blue" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M 0 1 L 10 5 L 0 9 z" fill="#0284c7"/></marker>
+    <marker id="a-teal" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M 0 1 L 10 5 L 0 9 z" fill="#0d9488"/></marker>
+    <marker id="a-purple" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M 0 1 L 10 5 L 0 9 z" fill="#7c3aed"/></marker>
+    <marker id="a-green" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M 0 1 L 10 5 L 0 9 z" fill="#059669"/></marker>
+  </defs>
+
+  <rect class="bg" x="0" y="0" width="1440" height="416" rx="14"/>
+  <rect x="20" y="16" width="1400" height="62" rx="12" fill="#0369a1"/>
+  <text class="h1" x="40" y="44">LUỒNG 1: THU THẬP DỮ LIỆU CẢM BIẾN, LƯU TRỮ ĐÁM MÂY VÀ GHI NHẬN PHIÊN PHƠI</text>
+  <text class="h2" x="40" y="65">Cảm biến vật lý → Vi điều khiển ESP32 → MQTT Broker → Máy chủ Node-RED → Giao diện Web / Firestore / ThingSpeak</text>
+
+  <!-- 1. Cảm biến -->
+  <g filter="url(#sh)">
+    <rect x="24" y="138" width="210" height="224" rx="14" fill="#ffffff" stroke="#0891b2" stroke-width="2"/>
+    <rect x="24" y="138" width="210" height="38" rx="14" fill="#0891b2"/>
+    <rect x="24" y="164" width="210" height="12" fill="#0891b2"/>
+    <text class="ct" x="129" y="162" text-anchor="middle">1. CẢM BIẾN</text>
+    <text class="item" x="42" y="212">• Nhiệt độ &amp; Độ ẩm</text>
+    <text class="item" x="42" y="246">• Cảm biến Mưa</text>
+    <text class="item" x="42" y="280">• Ánh sáng (LDR)</text>
+    <text class="asub" x="129" y="334" text-anchor="middle" style="fill:#0e7490;">Tín hiệu vật lý (ADC / Digital)</text>
+  </g>
+
+  <line x1="234" y1="250" x2="294" y2="250" stroke="#0284c7" stroke-width="3" marker-end="url(#a-blue)"/>
+
+  <!-- 2. ESP32 -->
+  <g filter="url(#sh)">
+    <rect x="300" y="122" width="232" height="256" rx="14" fill="#ffffff" stroke="#0284c7" stroke-width="2.2"/>
+    <rect x="300" y="122" width="232" height="38" rx="14" fill="#0284c7"/>
+    <rect x="300" y="148" width="232" height="12" fill="#0284c7"/>
+    <text class="ct" x="416" y="146" text-anchor="middle">2. VI ĐIỀU KHIỂN ESP32</text>
+    <text class="item" x="318" y="196">• Đọc và quy đổi cảm biến</text>
+    <text class="item" x="318" y="232">• Đếm giờ phơi theo mẻ/phiên</text>
+    <text class="item" x="318" y="268">• Đóng gói bản tin cảm biến</text>
+    <text class="item" x="318" y="304">• Lưu tạm phiên khi mất mạng</text>
+    <text class="asub" x="416" y="352" text-anchor="middle" style="fill:#0369a1;">Gửi qua 2 kênh MQTT</text>
+  </g>
+
+  <!-- 2 MQTT Channels -->
+  <line x1="532" y1="196" x2="704" y2="196" stroke="#0284c7" stroke-width="3" marker-end="url(#a-blue)"/>
+  <rect x="546" y="140" width="144" height="46" rx="8" fill="#ffffff" stroke="#7dd3fc" stroke-width="1.5"/>
+  <text class="albl" x="618" y="159" text-anchor="middle" fill="#0284c7">MQTT: Cảm biến</text>
+  <text class="asub" x="618" y="177" text-anchor="middle">Định kỳ mỗi 2.5 giây</text>
+
+  <line x1="532" y1="316" x2="704" y2="316" stroke="#0d9488" stroke-width="3" marker-end="url(#a-teal)"/>
+  <rect x="546" y="260" width="144" height="46" rx="8" fill="#ffffff" stroke="#5eead4" stroke-width="1.5"/>
+  <text class="albl" x="618" y="279" text-anchor="middle" fill="#0f766e">MQTT: Phiên phơi</text>
+  <text class="asub" x="618" y="297" text-anchor="middle">Khi chốt phiên / đặt lại</text>
+
+  <!-- 3. Node-RED -->
+  <g filter="url(#sh)">
+    <rect x="710" y="114" width="268" height="272" rx="14" fill="#ffffff" stroke="#4f46e5" stroke-width="2.2"/>
+    <rect x="710" y="114" width="268" height="38" rx="14" fill="#4f46e5"/>
+    <rect x="710" y="140" width="268" height="12" fill="#4f46e5"/>
+    <text class="ct" x="844" y="138" text-anchor="middle">3. MÁY CHỦ NODE-RED</text>
+    <text class="item" x="728" y="190">• Lọc dữ liệu giả lập &amp; lỗi</text>
+    <text class="item" x="728" y="226">• Cập nhật trạng thái tức thời</text>
+    <text class="item" x="728" y="262">• Phân nhịp ghi 3 đích riêng:</text>
+    <text class="asub" x="740" y="286" style="fill:#059669;">→ Web: 2.5 giây / lần</text>
+    <text class="asub" x="740" y="308" style="fill:#7c3aed;">→ Firestore: 60 giây &amp; phiên phơi</text>
+    <text class="asub" x="740" y="330" style="fill:#0284c7;">→ ThingSpeak: 16 giây / lần</text>
+    <text class="item" x="728" y="364">• Tạo gợi ý bật quạt sấy</text>
+  </g>
+
+  <!-- Fan-out to 3 destinations -->
+  <path d="M 978 164 L 1140 164" fill="none" stroke="#059669" stroke-width="3" marker-end="url(#a-green)"/>
+  <rect x="992" y="116" width="136" height="40" rx="7" fill="#ecfdf5" stroke="#6ee7b7"/>
+  <text class="albl" x="1060" y="133" text-anchor="middle" fill="#047857">WebSocket (2.5s)</text>
+  <text class="asub" x="1060" y="149" text-anchor="middle">Dữ liệu tức thời</text>
+
+  <path d="M 978 256 L 1140 256" fill="none" stroke="#7c3aed" stroke-width="3" marker-end="url(#a-purple)"/>
+  <rect x="992" y="208" width="136" height="40" rx="7" fill="#faf5ff" stroke="#d8b4fe"/>
+  <text class="albl" x="1060" y="225" text-anchor="middle" fill="#6d28d9">HTTPS (60s + Phiên)</text>
+  <text class="asub" x="1060" y="241" text-anchor="middle">Lưu trữ dài hạn</text>
+
+  <path d="M 978 352 L 1140 352" fill="none" stroke="#0284c7" stroke-width="3" marker-end="url(#a-blue)"/>
+  <rect x="992" y="304" width="136" height="40" rx="7" fill="#f0f9ff" stroke="#7dd3fc"/>
+  <text class="albl" x="1060" y="321" text-anchor="middle" fill="#0369a1">HTTPS POST (16s)</text>
+  <text class="asub" x="1060" y="337" text-anchor="middle">5 thông số cảm biến</text>
+
+  <!-- 4A. Web UI -->
+  <g filter="url(#sh)">
+    <rect x="1146" y="110" width="272" height="86" rx="12" fill="#ffffff" stroke="#059669" stroke-width="2"/>
+    <rect x="1146" y="110" width="272" height="32" rx="12" fill="#059669"/>
+    <rect x="1146" y="130" width="272" height="12" fill="#059669"/>
+    <text class="ct" x="1282" y="131" text-anchor="middle" style="font-size:13.5px;">4A. GIAO DIỆN WEB</text>
+    <text class="item" x="1164" y="168">Hiển thị đồng hồ, tên phiên &amp; trạng thái</text>
+  </g>
+
+  <!-- 4B. Firestore -->
+  <g filter="url(#sh)">
+    <rect x="1146" y="210" width="272" height="88" rx="12" fill="#ffffff" stroke="#7c3aed" stroke-width="2"/>
+    <rect x="1146" y="210" width="272" height="32" rx="12" fill="#7c3aed"/>
+    <rect x="1146" y="230" width="272" height="12" fill="#7c3aed"/>
+    <text class="ct" x="1282" y="231" text-anchor="middle" style="font-size:13.5px;">4B. CLOUD FIRESTORE</text>
+    <text class="item" x="1164" y="268">Lưu mẫu 24h, phiên phơi &amp; mẻ đồ</text>
+  </g>
+
+  <!-- 4C. ThingSpeak -->
+  <g filter="url(#sh)">
+    <rect x="1146" y="312" width="272" height="86" rx="12" fill="#ffffff" stroke="#0284c7" stroke-width="2"/>
+    <rect x="1146" y="312" width="272" height="32" rx="12" fill="#0284c7"/>
+    <rect x="1146" y="332" width="272" height="12" fill="#0284c7"/>
+    <text class="ct" x="1282" y="333" text-anchor="middle" style="font-size:13.5px;">4C. THINGSPEAK CLOUD</text>
+    <text class="item" x="1164" y="370">Lưu 5 thông số &amp; hiển thị biểu đồ</text>
+  </g>
+</svg>

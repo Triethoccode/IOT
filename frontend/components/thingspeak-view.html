@@ -1,0 +1,322 @@
+  <!-- AERODRY_THINGSPEAK_VIEW_START -->
+  <!-- ========================================================================= -->
+  <!-- VIEW 4: BIỂU ĐỒ & DỮ LIỆU THINGSPEAK (15S LIVE)                           -->
+  <!-- ========================================================================= -->
+  <div id="view-thingspeak" style="display: none;">
+    <main class="ad-container">
+      <!-- Top Bar -->
+      <div class="ad-card" style="padding: 18px 22px;">
+        <div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 14px;">
+          <div style="display: flex; align-items: center; gap: 12px; flex-wrap: wrap;">
+            <h1 style="font-size: 22px; font-weight: 700; margin: 0; color: var(--text-primary); display: flex; align-items: center; gap: 10px;">
+              <span class="material-symbols-outlined" style="font-size: 28px; color: var(--accent) !important;">monitoring</span>
+              Biểu Đồ &amp; Dữ Liệu ThingSpeak
+            </h1>
+            <span id="ad-ts-status-badge" class="ad-badge ad-badge-ok">Live · 15s</span>
+          </div>
+
+          <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px;">
+            <span class="ad-btn-chip" style="cursor: default; background-color: var(--bg-well) !important;">
+              <span style="width: 8px; height: 8px; border-radius: 50%; background-color: #10b981 !important; display: inline-block;"></span>
+              <b id="ad-ts-countdown" class="mono" style="color: var(--accent) !important;">15s</b>
+            </span>
+
+            <select id="ad-ts-results" onchange="window.adRefreshThingSpeak(true)" style="padding: 8px 12px; border-radius: 999px; border: 1px solid var(--border); background-color: var(--bg-well) !important; color: var(--text-primary) !important; font-size: 13.5px; font-weight: 600; font-family: inherit; cursor: pointer;">
+              <option value="20">20 mẫu</option>
+              <option value="60" selected>60 mẫu</option>
+              <option value="120">120 mẫu</option>
+              <option value="200">200 mẫu</option>
+            </select>
+
+            <button type="button" class="ad-btn-chip" onclick="window.adRefreshThingSpeak(true)">
+              <span class="material-symbols-outlined" style="font-size: 18px; color: var(--accent) !important;">sync</span>
+              <span>Làm mới</span>
+            </button>
+
+            <button type="button" class="ad-btn-chip" onclick="window.adExportThingSpeakCSV()">
+              <span class="material-symbols-outlined" style="font-size: 18px;">download</span>
+              <span>Xuất CSV</span>
+            </button>
+
+            <a id="ad-ts-open-channel" href="https://thingspeak.com" target="_blank" rel="noopener noreferrer" class="ad-btn-chip" style="text-decoration: none;">
+              <span class="material-symbols-outlined" style="font-size: 18px; color: var(--accent) !important;">open_in_new</span>
+              <span class="hide-sm">ThingSpeak</span>
+            </a>
+
+            <button type="button" class="ad-btn-chip" onclick="window.adSwitchView('dashboard')" style="font-weight: 700;">
+              <span class="material-symbols-outlined" style="font-size: 18px;">arrow_back</span>
+              <span>Điều khiển</span>
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- KPI Overview (3 Cards) -->
+      <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 16px;">
+        <div class="ad-card" style="padding: 18px 20px; gap: 6px;">
+          <div style="display: flex; justify-content: space-between; align-items: center;">
+            <span style="font-size: 13.5px; font-weight: 600; color: var(--text-secondary);">ThingSpeak Channel</span>
+            <span class="material-symbols-outlined" style="font-size: 22px; color: var(--accent) !important;">cloud_done</span>
+          </div>
+          <div id="ad-ts-channel-id" class="mono" style="font-size: 26px; font-weight: 800; color: var(--accent) !important;">#—</div>
+          <div id="ad-ts-channel-name" style="font-size: 13px; color: var(--text-muted);">—</div>
+        </div>
+
+        <div class="ad-card" style="padding: 18px 20px; gap: 6px;">
+          <div style="display: flex; justify-content: space-between; align-items: center;">
+            <span style="font-size: 13.5px; font-weight: 600; color: var(--text-secondary);">Tổng bản ghi (Entry ID)</span>
+            <span class="material-symbols-outlined" style="font-size: 22px; color: #10b981 !important;">database</span>
+          </div>
+          <div id="ad-ts-last-entry" class="mono" style="font-size: 26px; font-weight: 800; color: #10b981 !important;">0</div>
+          <div id="ad-ts-feed-count" style="font-size: 13px; color: var(--text-muted);">0 mẫu</div>
+        </div>
+
+        <div class="ad-card" style="padding: 18px 20px; gap: 6px;">
+          <div style="display: flex; justify-content: space-between; align-items: center;">
+            <span style="font-size: 13.5px; font-weight: 600; color: var(--text-secondary);">Cập nhật gần nhất</span>
+            <span class="material-symbols-outlined" style="font-size: 22px; color: #f59e0b !important;">update</span>
+          </div>
+          <div id="ad-ts-latest-time" class="mono" style="font-size: 20px; font-weight: 800; color: var(--text-primary);">—</div>
+          <div id="ad-ts-latest-status" style="font-size: 13px; color: var(--text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">Chờ dữ liệu</div>
+        </div>
+      </div>
+
+      <!-- Charts Section -->
+      <section class="ad-card">
+        <div class="ad-card-head" style="flex-wrap: wrap; gap: 10px;">
+          <div class="ad-card-title">
+            <div class="ad-card-title-icon">
+              <span class="material-symbols-outlined" style="font-size: 20px;">show_chart</span>
+            </div>
+            <span>Biểu đồ chi tiết</span>
+          </div>
+
+          <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+            <button type="button" id="ad-ts-mode-chartjs" class="ad-btn-chip" onclick="window.adSetThingSpeakChartMode('chartjs')" style="border-color: var(--accent); color: var(--accent) !important; background-color: var(--accent-soft) !important; font-weight: 700;">
+              <span class="material-symbols-outlined" style="font-size: 17px; color: var(--accent) !important;">ssid_chart</span>
+              <span>Biểu đồ Web</span>
+            </button>
+            <button type="button" id="ad-ts-mode-iframe" class="ad-btn-chip" onclick="window.adSetThingSpeakChartMode('iframe')">
+              <span class="material-symbols-outlined" style="font-size: 17px;">iframe</span>
+              <span>Biểu đồ gốc ThingSpeak</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Mode 1: Interactive Chart.js -->
+        <div id="ad-ts-panel-chartjs" style="display: flex; flex-direction: column; gap: 16px;">
+          <!-- Chart 1: Temp & Hum -->
+          <div class="ad-well" style="display: flex; flex-direction: column; gap: 10px;">
+            <div style="display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px;">
+              <span style="font-size: 15px; font-weight: 700;">1. Nhiệt độ (°C) &amp; Độ ẩm (%)</span>
+              <div style="display: flex; align-items: center; gap: 14px; font-size: 13px; font-weight: 600;">
+                <span style="display: inline-flex; align-items: center; gap: 6px; color: #f97316 !important;">
+                  <span style="width: 12px; height: 3px; background-color: #f97316 !important; border-radius: 2px; display: inline-block;"></span>
+                  Nhiệt độ (°C)
+                </span>
+                <span style="display: inline-flex; align-items: center; gap: 6px; color: #0284c7 !important;">
+                  <span style="width: 12px; height: 3px; background-color: #0284c7 !important; border-radius: 2px; display: inline-block;"></span>
+                  Độ ẩm (%)
+                </span>
+              </div>
+            </div>
+            <div style="position: relative; height: 295px; width: 100%; background: var(--bg-card); border-radius: 14px; border: 1px solid var(--border); padding: 12px;">
+              <canvas id="ad-ts-chart-temphum" style="width: 100%; height: 100%;"></canvas>
+              <div id="ad-ts-chart-temphum-empty" class="ad-chart-skeleton">
+                <div class="ad-skel-plot">
+                  <div class="ad-skel-yaxis" style="color: #f97316 !important;">
+                    <span>50°C</span>
+                    <span>45°C</span>
+                    <span>40°C</span>
+                    <span>35°C</span>
+                    <span>30°C</span>
+                    <span>25°C</span>
+                    <span>20°C</span>
+                    <span>15°C</span>
+                  </div>
+                  <div class="ad-skel-grid">
+                    <svg class="ad-skel-svg" viewBox="0 0 800 220" preserveAspectRatio="none">
+                      <g stroke="var(--border)" stroke-width="1" stroke-dasharray="3 3" opacity="0.8">
+                        <line x1="0" y1="31" x2="800" y2="31" /><line x1="0" y1="63" x2="800" y2="63" />
+                        <line x1="0" y1="94" x2="800" y2="94" /><line x1="0" y1="126" x2="800" y2="126" />
+                        <line x1="0" y1="157" x2="800" y2="157" /><line x1="0" y1="189" x2="800" y2="189" />
+                        <line x1="100" y1="0" x2="100" y2="220" /><line x1="200" y1="0" x2="200" y2="220" />
+                        <line x1="300" y1="0" x2="300" y2="220" /><line x1="400" y1="0" x2="400" y2="220" />
+                        <line x1="500" y1="0" x2="500" y2="220" /><line x1="600" y1="0" x2="600" y2="220" />
+                        <line x1="700" y1="0" x2="700" y2="220" />
+                      </g>
+                      <path d="M 0 112 C 65 104, 130 90, 200 84 C 270 78, 330 102, 400 94 C 470 86, 535 56, 600 62 C 665 68, 735 84, 800 76 L 800 220 L 0 220 Z" fill="rgba(2, 132, 199, 0.10)" />
+                      <path d="M 0 112 C 65 104, 130 90, 200 84 C 270 78, 330 102, 400 94 C 470 86, 535 56, 600 62 C 665 68, 735 84, 800 76" fill="none" stroke="#0284c7" stroke-width="2.4" stroke-dasharray="6 4" opacity="0.65" />
+                      <path d="M 0 148 C 70 140, 140 120, 200 108 C 270 94, 330 74, 400 80 C 470 86, 530 112, 600 118 C 670 124, 735 110, 800 114" fill="none" stroke="#f97316" stroke-width="2.4" stroke-dasharray="6 4" opacity="0.7" />
+                      <g fill="#f97316" opacity="0.65"><circle cx="100" cy="133" r="3.5" /><circle cx="200" cy="108" r="3.5" /><circle cx="300" cy="84" r="3.5" /><circle cx="400" cy="80" r="3.5" /><circle cx="500" cy="98" r="3.5" /><circle cx="600" cy="118" r="3.5" /><circle cx="700" cy="115" r="3.5" /></g>
+                      <g fill="#0284c7" opacity="0.65"><circle cx="100" cy="99" r="3.5" /><circle cx="200" cy="84" r="3.5" /><circle cx="300" cy="91" r="3.5" /><circle cx="400" cy="94" r="3.5" /><circle cx="500" cy="70" r="3.5" /><circle cx="600" cy="62" r="3.5" /><circle cx="700" cy="76" r="3.5" /></g>
+                    </svg>
+                    <span class="ad-skel-label">Chờ dữ liệu Nhiệt độ &amp; Độ ẩm</span>
+                  </div>
+                  <div class="ad-skel-yaxis right" style="color: #0284c7 !important;">
+                    <span>100%</span>
+                    <span>90%</span>
+                    <span>80%</span>
+                    <span>70%</span>
+                    <span>60%</span>
+                    <span>50%</span>
+                    <span>40%</span>
+                    <span>30%</span>
+                    <span>20%</span>
+                    <span>10%</span>
+                    <span>0%</span>
+                  </div>
+                </div>
+                <div class="ad-skel-xaxis">
+                  <span>-120s</span>
+                  <span>-105s</span>
+                  <span>-90s</span>
+                  <span>-75s</span>
+                  <span>-60s</span>
+                  <span>-45s</span>
+                  <span>-30s</span>
+                  <span>-15s</span>
+                  <span>Live</span>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="ad-grid-2">
+            <!-- Chart 2: Rain -->
+            <div class="ad-well" style="display: flex; flex-direction: column; gap: 10px;">
+              <div style="display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px;">
+                <span style="font-size: 15px; font-weight: 700;">2. Mức ướt đầu dò (%)</span>
+                <span style="font-size: 12.5px; color: #06b6d4 !important; font-weight: 600;">● Mức ướt đầu dò (%)</span>
+              </div>
+              <div style="position: relative; height: 265px; width: 100%; background: var(--bg-card); border-radius: 14px; border: 1px solid var(--border); padding: 12px;">
+                <canvas id="ad-ts-chart-rain" style="width: 100%; height: 100%;"></canvas>
+                <div id="ad-ts-chart-rain-empty" class="ad-chart-skeleton">
+                  <div class="ad-skel-plot">
+                    <div class="ad-skel-yaxis" style="color: #06b6d4 !important;">
+                      <span>100%</span>
+                      <span>80%</span>
+                      <span>60%</span>
+                      <span>40%</span>
+                      <span>20%</span>
+                      <span>0%</span>
+                    </div>
+                    <div class="ad-skel-grid">
+                      <svg class="ad-skel-svg" viewBox="0 0 400 200" preserveAspectRatio="none">
+                        <g stroke="var(--border)" stroke-width="1" stroke-dasharray="3 3" opacity="0.8">
+                          <line x1="0" y1="40" x2="400" y2="40" /><line x1="0" y1="80" x2="400" y2="80" />
+                          <line x1="0" y1="120" x2="400" y2="120" /><line x1="0" y1="160" x2="400" y2="160" />
+                          <line x1="80" y1="0" x2="80" y2="200" /><line x1="160" y1="0" x2="160" y2="200" />
+                          <line x1="240" y1="0" x2="240" y2="200" /><line x1="320" y1="0" x2="320" y2="200" />
+                        </g>
+                        <path d="M 0 186 C 60 184, 115 180, 160 156 C 215 128, 265 76, 320 96 C 355 108, 380 154, 400 172 L 400 200 L 0 200 Z" fill="rgba(6, 182, 212, 0.14)" />
+                        <path d="M 0 186 C 60 184, 115 180, 160 156 C 215 128, 265 76, 320 96 C 355 108, 380 154, 400 172" fill="none" stroke="#06b6d4" stroke-width="2.4" stroke-dasharray="5 4" opacity="0.72" />
+                        <g fill="#06b6d4" opacity="0.7"><circle cx="80" cy="182" r="3" /><circle cx="160" cy="156" r="3" /><circle cx="240" cy="96" r="3" /><circle cx="320" cy="96" r="3" /></g>
+                      </svg>
+                      <span class="ad-skel-label">Chờ dữ liệu Mức ướt đầu dò</span>
+                    </div>
+                  </div>
+                  <div class="ad-skel-xaxis" style="padding: 0 12px 0 52px;">
+                    <span>-75s</span>
+                    <span>-60s</span>
+                    <span>-45s</span>
+                    <span>-30s</span>
+                    <span>-15s</span>
+                    <span>Live</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Chart 3: Light -->
+            <div class="ad-well" style="display: flex; flex-direction: column; gap: 10px;">
+              <div style="display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px;">
+                <span style="font-size: 15px; font-weight: 700;">3. Ánh sáng (%)</span>
+                <span style="font-size: 12.5px; color: #f59e0b !important; font-weight: 600;">● Ánh sáng (%)</span>
+              </div>
+              <div style="position: relative; height: 265px; width: 100%; background: var(--bg-card); border-radius: 14px; border: 1px solid var(--border); padding: 12px;">
+                <canvas id="ad-ts-chart-light" style="width: 100%; height: 100%;"></canvas>
+                <div id="ad-ts-chart-light-empty" class="ad-chart-skeleton">
+                  <div class="ad-skel-plot">
+                    <div class="ad-skel-yaxis" style="color: #f59e0b !important;">
+                      <span>100%</span>
+                      <span>80%</span>
+                      <span>60%</span>
+                      <span>40%</span>
+                      <span>20%</span>
+                      <span>0%</span>
+                    </div>
+                    <div class="ad-skel-grid">
+                      <svg class="ad-skel-svg" viewBox="0 0 400 200" preserveAspectRatio="none">
+                        <g stroke="var(--border)" stroke-width="1" stroke-dasharray="3 3" opacity="0.8">
+                          <line x1="0" y1="40" x2="400" y2="40" /><line x1="0" y1="80" x2="400" y2="80" />
+                          <line x1="0" y1="120" x2="400" y2="120" /><line x1="0" y1="160" x2="400" y2="160" />
+                          <line x1="80" y1="0" x2="80" y2="200" /><line x1="160" y1="0" x2="160" y2="200" />
+                          <line x1="240" y1="0" x2="240" y2="200" /><line x1="320" y1="0" x2="320" y2="200" />
+                        </g>
+                        <path d="M 0 54 C 55 48, 110 42, 160 66 C 215 92, 265 130, 320 112 C 355 100, 380 72, 400 62 L 400 200 L 0 200 Z" fill="rgba(245, 158, 11, 0.14)" />
+                        <path d="M 0 54 C 55 48, 110 42, 160 66 C 215 92, 265 130, 320 112 C 355 100, 380 72, 400 62" fill="none" stroke="#f59e0b" stroke-width="2.4" stroke-dasharray="5 4" opacity="0.72" />
+                        <g fill="#f59e0b" opacity="0.7"><circle cx="80" cy="48" r="3" /><circle cx="160" cy="66" r="3" /><circle cx="240" cy="112" r="3" /><circle cx="320" cy="112" r="3" /></g>
+                      </svg>
+                      <span class="ad-skel-label">Chờ dữ liệu Ánh sáng</span>
+                    </div>
+                  </div>
+                  <div class="ad-skel-xaxis" style="padding: 0 12px 0 52px;">
+                    <span>-75s</span>
+                    <span>-60s</span>
+                    <span>-45s</span>
+                    <span>-30s</span>
+                    <span>-15s</span>
+                    <span>Live</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Mode 2: Native ThingSpeak Iframes -->
+        <div id="ad-ts-panel-iframe" style="display: none;">
+          <div id="ad-ts-iframe-grid" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(420px, 1fr)); gap: 16px;"></div>
+        </div>
+      </section>
+
+      <!-- Database Table -->
+      <section class="ad-card">
+        <div class="ad-card-head" style="flex-wrap: wrap; gap: 10px;">
+          <div class="ad-card-title">
+            <div class="ad-card-title-icon">
+              <span class="material-symbols-outlined" style="font-size: 20px;">table_rows</span>
+            </div>
+            <span>Bản ghi Database (ThingSpeak Feeds)</span>
+            <span id="ad-ts-table-count" class="ad-badge">0 dòng</span>
+          </div>
+
+          <input type="text" id="ad-ts-table-search" oninput="window.adRenderThingSpeakTable()" placeholder="Tìm Entry ID, thời gian, trạng thái..." style="width: 260px; max-width: 100%; padding: 8px 14px; border-radius: 999px; border: 1px solid var(--border); background-color: var(--bg-well) !important; color: var(--text-primary) !important; font-size: 13.5px; font-family: inherit; outline: none;" />
+        </div>
+
+        <div style="overflow-x: auto; max-height: 420px; overflow-y: auto; border: 1px solid var(--border); border-radius: 14px;">
+          <table style="width: 100%; border-collapse: collapse; font-size: 13.5px; text-align: left;">
+            <thead style="position: sticky; top: 0; background-color: var(--bg-well); border-bottom: 1px solid var(--border); z-index: 1;">
+              <tr>
+                <th style="padding: 12px 14px; font-weight: 700; color: var(--text-secondary);">Entry ID</th>
+                <th style="padding: 12px 14px; font-weight: 700; color: var(--text-secondary);">Thời gian lưu</th>
+                <th style="padding: 12px 14px; font-weight: 700; color: #f97316 !important;">Field 1: Nhiệt độ (°C)</th>
+                <th style="padding: 12px 14px; font-weight: 700; color: #0284c7 !important;">Field 2: Độ ẩm (%)</th>
+                <th style="padding: 12px 14px; font-weight: 700; color: #06b6d4 !important;">Field 3: Mức ướt đầu dò (%)</th>
+                <th style="padding: 12px 14px; font-weight: 700; color: #f59e0b !important;">Field 4: Ánh sáng (%)</th>
+                <th style="padding: 12px 14px; font-weight: 700; color: #10b981 !important;">Field 5: Thời gian phơi</th>
+                <th style="padding: 12px 14px; font-weight: 700; color: var(--text-secondary);">Trạng thái</th>
+              </tr>
+            </thead>
+            <tbody id="ad-ts-table-body">
+              <tr>
+                <td colspan="8" style="padding: 28px; text-align: center; color: var(--text-muted);">Chưa có bản ghi</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+    </main>
+  </div>
+  <!-- AERODRY_THINGSPEAK_VIEW_END -->

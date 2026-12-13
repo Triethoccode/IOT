@@ -3,8 +3,8 @@ const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
-const { AuthService } = require('../nodered_data/lib/auth-service');
-const { ControlGateway } = require('../nodered_data/lib/control-gateway');
+const { AuthService } = require('../backend/auth');
+const { ControlGateway } = require('../backend/tab2_control');
 
 const testLocalPath = path.resolve(__dirname, 'control.test.json');
 
@@ -171,7 +171,7 @@ test('Provisioning & Multi-user: cấp phát tài khoản khách hàng, gán Dev
   assert.equal(verifyB.fullName, 'Chị Mai');
 
   // 5. Kiểm tra định tuyến email cảnh báo của NotificationService
-  const { NotificationService } = require('../backend_cloud_notify/src/notificationService');
+  const { NotificationService } = require('../backend/services/notificationService');
   const notify = new NotificationService();
   // Trỏ tạm file cấu hình cho notification
   const originalReadFileSync = fs.readFileSync;
@@ -179,4 +179,119 @@ test('Provisioning & Multi-user: cấp phát tài khoản khách hàng, gán Dev
   
   // Dọn dẹp file test
   if (fs.existsSync(customLocalPath)) fs.unlinkSync(customLocalPath);
+});
+
+test('NotificationService: multi-device PushSafer routing (isolates alerts per device)', async () => {
+  const { NotificationService } = require('../backend/services/notificationService');
+  const { FirestoreService } = require('../backend/services/firestoreService');
+
+  const fsService = new FirestoreService();
+  // Giả lập thiết bị riêng biệt trong Firestore memoryStore
+  // esp32_custom_01: Khách hàng A có pushsafer_device_id = 'phone_customer_a'
+  // esp32_custom_02: Khách hàng B chưa đăng ký PushSafer
+  // esp32_custom_03: Khách hàng C có pushsafer_device_id = 'phone_customer_c'
+  fsService.memoryStore.devices.set('esp32_custom_01', {
+    device_id: 'esp32_custom_01',
+    pushsafer_device_id: 'phone_customer_a',
+  });
+  fsService.memoryStore.devices.set('esp32_custom_02', {
+    device_id: 'esp32_custom_02',
+  });
+  fsService.memoryStore.devices.set('esp32_custom_03', {
+    device_id: 'esp32_custom_03',
+    pushsafer_device_id: 'phone_customer_c',
+  });
+
+  const pushCalls = [];
+  const notify = new NotificationService({
+    deviceId: 'esp32_01',
+    pushsafer: { privateKey: 'TEST_PUSHSAFER_KEY', deviceId: 'phone_owner' },
+  }, {
+    firestoreService: fsService,
+    pushSender: async (content) => {
+      pushCalls.push(content);
+      return { ok: true };
+    },
+    emailSender: async () => ({ ok: true }),
+  });
+
+  // 1. esp32_custom_01 gặp mưa rào -> Gửi PushSafer về đúng phone_customer_a
+  const res1 = await notify.processAlertEvent({
+    event_id: 'EVT_PUSH_01',
+    device_id: 'esp32_custom_01',
+    event_code: 'AUTO_RAIN_RETRACT',
+  });
+  assert.equal(res1.pushsafer.ok, true);
+  assert.equal(pushCalls[0].pushDeviceId, 'phone_customer_a');
+
+  // 2. esp32_custom_02 gặp mưa rào nhưng chưa đăng ký PushSafer -> Bị bỏ qua, KHÔNG gửi push!
+  const res2 = await notify.processAlertEvent({
+    event_id: 'EVT_PUSH_02',
+    device_id: 'esp32_custom_02',
+    event_code: 'AUTO_RAIN_RETRACT',
+  });
+  assert.equal(res2.pushsafer.skipped, true);
+  assert.equal(res2.pushsafer.reason, 'NO_PUSHSAFER_TARGET_FOR_DEVICE');
+  assert.equal(pushCalls.length, 1); // Không có cuộc gọi push nhầm!
+
+  // 3. esp32_custom_03 gặp mưa rào -> Gửi PushSafer về đúng phone_customer_c
+  const res3 = await notify.processAlertEvent({
+    event_id: 'EVT_PUSH_03',
+    device_id: 'esp32_custom_03',
+    event_code: 'AUTO_RAIN_RETRACT',
+  });
+  assert.equal(res3.pushsafer.ok, true);
+  assert.equal(pushCalls[1].pushDeviceId, 'phone_customer_c');
+
+  // 4. esp32_01 (chủ sở hữu) -> Nhận push theo cấu hình Group ID của chủ sở hữu
+  const resOwner = await notify.processAlertEvent({
+    event_id: 'EVT_PUSH_OWNER',
+    device_id: 'esp32_01',
+    event_code: 'AUTO_RAIN_RETRACT',
+  });
+  assert.equal(resOwner.pushsafer.ok, true);
+  assert.deepEqual(pushCalls.map(call => call.pushDeviceId), [
+    'phone_customer_a',
+    'phone_customer_c',
+    'phone_owner',
+  ]);
+});
+
+test('NotificationService: generates per-device PushSafer Guest QR URL and Node-RED exposes /api/pushsafer/qr', async () => {
+  const { NotificationService } = require('../backend/services/notificationService');
+  const { FirestoreService } = require('../backend/services/firestoreService');
+
+  const fsService = new FirestoreService();
+  fsService.memoryStore.devices.set('esp32_qr_01', {
+    device_id: 'esp32_qr_01',
+    pushsafer_device_id: 'gs6212',
+  });
+
+  const notify = new NotificationService(
+    { pushsafer: { privateKey: 'TEST_PRIVATE_KEY_20C', guestId: 'TEST_GUEST_ID_22CHARS!' } },
+    { firestoreService: fsService }
+  );
+
+  const qrOk = await notify.getPushSaferQrInfo('esp32_qr_01');
+  assert.equal(qrOk.ok, true);
+  assert.equal(qrOk.configured, true);
+  assert.equal(qrOk.pushsafer_group_id, 'gs6212');
+  assert.equal(qrOk.qr_payload, 'TEST_GUEST_ID_22CHARS!|AeroDry_esp32_qr_01|gs6212');
+
+  const qrCustom = await notify.getPushSaferQrInfo('esp32_qr_01', 'Tien');
+  assert.equal(qrCustom.qr_payload, 'TEST_GUEST_ID_22CHARS!|Tien|gs6212');
+
+  const qrMissing = await notify.getPushSaferQrInfo('esp32_unconfigured_99');
+  assert.equal(qrMissing.ok, true);
+  assert.equal(qrMissing.configured, false);
+  assert.equal(qrMissing.qr_payload, null);
+
+  const flows = JSON.parse(fs.readFileSync(path.resolve(__dirname, '../nodered_data/flows.json'), 'utf8'));
+  const qrIn = flows.find(n => n.id === 'http_in_pushsafer_qr');
+  const qrFn = flows.find(n => n.id === 'fn_pushsafer_qr');
+  const uiNode = flows.find(n => n.id === 'ui_stitch_webapp');
+  assert.ok(qrIn && qrIn.url === '/api/pushsafer/qr' && qrIn.method === 'get');
+  const deviceApiSrc = fs.readFileSync(path.resolve(__dirname, '../backend/tab4_api/deviceApi.js'), 'utf8');
+  assert.ok(qrFn && (qrFn.func.includes('getPushSaferQrInfo') || qrFn.func.includes('aeroDryTab4')) && deviceApiSrc.includes('getPushSaferQrInfo'));
+  assert.ok(uiNode && uiNode.format.includes('id="ad-pushsafer-qr-dialog"') && uiNode.format.includes('id="ad-prov-pushsafer-id"'));
 });

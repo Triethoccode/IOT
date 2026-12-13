@@ -4,8 +4,8 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
 const crypto = require('node:crypto');
-const { ControlGateway } = require('../nodered_data/lib/control-gateway');
-const { routeMessage } = require('../nodered_data/lib/route-message');
+const { ControlGateway } = require('../backend/tab2_control');
+const { routeMessage } = require('../backend/tab2_control');
 const now = 1800000000000;
 function setup() {
   let sequence = 0;
@@ -75,9 +75,10 @@ test('device reboot / broker reconnect invalidates in-flight command',()=>{
   const g=setup(); command(g); heartbeat(g,now+2,{connection_id:2});
   assert.equal(g.tick(now+2)[0].payload.status,'TIMEOUT');
 });
-test('simulation is per-session, cannot publish a real command or write history',()=>{
+test('simulation is per-session, isolates sim telemetry from history, and forwards authenticated hardware commands',()=>{
   const g=setup(); routeMessage(g,{topic:'simulation_mode',socketid:'A',payload:true},now);
-  assert.equal(command(g).feedback.payload.reason,'SIMULATION_ISOLATED');
+  assert.ok(command(g).mqtt);
+  assert.equal(command(g,{payload:{action:'SET_FAN',params:{state:'ON'},is_simulation:true}}).feedback.payload.reason,'SIMULATION_ISOLATED');
   const out=routeMessage(g,{topic:'aerodry/g21/sim/esp32_01/telemetry',socketid:'A',payload:{temp:30,hum:60}},now);
   assert.equal(out[0],null); assert.equal(out[3].payload.is_simulation,true); assert.equal(out[3].socketid,'A');
 });
@@ -98,4 +99,32 @@ test('all dashboard controls route through gateway; no optimistic feedback or sa
   for(const n of nodes.filter(n=>n.type==='function')) assert.doesNotThrow(()=>new vm.Script(`(function(msg,node,flow,global,env){${n.func}\n})`));
   const ids=new Set(nodes.map(n=>n.id));
   for(const n of nodes) for(const wire of n.wires || []) for(const id of wire) assert.ok(ids.has(id),`dangling wire ${id}`);
+});
+test('Device Shadow: tracks state per device, calculates background time, and hydrates on login',()=>{
+  const g=new ControlGateway({
+    verifyIdentity:(u,p)=>({ok:true,deviceId:u==='user2'?'esp32_02':'esp32_01'})
+  });
+  // 1. Cập nhật shadow cho esp32_01: đang phơi sào ra (rack_state: 1) và bật quạt sấy 60s
+  g.updateShadow('esp32_01', { rack_state: 1, fan_active: true, fan_timer_sec: 60, drying_seconds: 100 }, now);
+  assert.equal(g.getShadow('esp32_01', now).fan_active, true);
+  assert.equal(g.getShadow('esp32_01', now).drying_seconds, 100);
+
+  // 2. Sau 10 giây vắng mặt: thời gian phơi đếm ngầm thêm 10s (110s), quạt còn 50s
+  const sAfter10 = g.getShadow('esp32_01', now + 10000);
+  assert.equal(sAfter10.drying_seconds, 110);
+  assert.equal(sAfter10.fan_remaining_sec, 50);
+
+  // 3. Đăng nhập user1 (esp32_01) -> Trả về device_state đã tính toán đếm ngầm
+  const res1 = g.login({socketid:'s1',payload:{email:'user1',password:'p'}}, now + 10000);
+  assert.equal(res1.payload.ok, true);
+  assert.equal(res1.payload.deviceId, 'esp32_01');
+  assert.equal(res1.payload.device_state.fan_active, true);
+  assert.equal(res1.payload.device_state.drying_seconds, 110);
+
+  // 4. Đăng nhập user2 (esp32_02) -> Trả về state mặc định độc lập của esp32_02 (Quạt tắt, sào thu)
+  const res2 = g.login({socketid:'s2',payload:{email:'user2',password:'p'}}, now + 10000);
+  assert.equal(res2.payload.ok, true);
+  assert.equal(res2.payload.deviceId, 'esp32_02');
+  assert.equal(res2.payload.device_state.fan_active, false);
+  assert.equal(res2.payload.device_state.drying_seconds, 0);
 });

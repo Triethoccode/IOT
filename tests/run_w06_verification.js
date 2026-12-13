@@ -11,14 +11,14 @@ process.env.NODE_ENV = 'test';
  *  TC05: Điều khiển tay (nút nhấn / web) -> Tự chuyển sang Manual, không bị vòng lặp Auto ghi đè; cảnh báo khi Manual ngoài trời gặp mưa.
  *  TC06: Mở/thu lặp và nhiều phiên trong một mẻ -> Không tạo trùng phiên, không cộng trùng thời gian; đối chiếu chính xác bộ đếm.
  *  TC07: Reset bộ đếm khi sào đang phơi -> Đóng phiên mẻ cũ lưu lên Cloud, tổng mẻ mới về 00:00:00 và bắt đầu đếm ngay phiên mới.
- *  TC08: DHT11 đọc lỗi -> Đánh dấu dht_valid=false, giữ null (không dùng số giả) và khóa mở sào tự động.
+ *  TC08: DHT22 đọc lỗi -> Đánh dấu dht_valid=false, giữ null (không dùng số giả) và khóa mở sào tự động.
  *  TC09: Mất điện gián đoạn khi đang phơi -> Đánh dấu phiên gián đoạn POWER_LOSS, không tự cộng thời gian mất điện.
  *  TC10: Tích hợp W18 (lọc 60s lưu mẫu Firestore, lưu mẻ/phiên/sự kiện), W19 (truy vấn 24h & phát hiện khoảng trống mất mạng),
  *        W21 (PushSafer + Email SMTP, chống gửi trùng cooldown & thử lại có giới hạn khi lỗi mạng), và cách ly Simulation Mode.
  */
 
 const assert = require('assert');
-const { createAeroDryBackend } = require('../backend_cloud_notify/src/index');
+const { createAeroDryBackend } = require('../backend/services/index');
 
 // ============================================================================
 // MÔ PHỎNG CHÍNH XÁC LOGIC FIRMWARE ESP32 (sensors.h + drying_tracker.h + state_machine.h)
@@ -310,7 +310,9 @@ async function runVerification() {
 
   const backend = createAeroDryBackend(
     {
+      deviceId: 'esp32_01',
       firestore: { sampleSaveIntervalMs: 60000 },
+      pushsafer: { privateKey: 'TEST_PUSHSAFER_KEY', deviceId: 'phone_owner' },
       alerts: { cooldownMs: 15 * 60 * 1000, maxRetries: 3, retryDelayMs: 10 },
     },
     {
@@ -476,16 +478,16 @@ async function runVerification() {
   results.push({ id: 'TC07', name: 'Reset khi sào đang phơi (giữ lịch sử mẻ cũ, đếm lại mẻ mới)', status: 'PASS' });
 
   // --------------------------------------------------------------------------
-  // TC08: DHT11 đọc lỗi -> Không dùng số giả và khóa mở sào tự động
+  // TC08: DHT22 đọc lỗi -> Không dùng số giả và khóa mở sào tự động
   // --------------------------------------------------------------------------
   sim.manualRetract(t, 'MANUAL_BTN');
   sim.setMode('AUTO', t);
   sim.setSensors({ dht_valid: false, wet_percent: 0, is_dark: false });
   sim.evaluate(t);
-  t += 300 * 1000; // Chờ 300s (> 180s) nhưng DHT11 lỗi
+  t += 300 * 1000; // Chờ 300s (> 180s) nhưng DHT22 lỗi
   sim.evaluate(t);
-  assert.strictEqual(sim.rodState, 'RETRACTED', 'TC08: DHT11 đọc lỗi tuyệt đối không được mở sào tự động');
-  results.push({ id: 'TC08', name: 'DHT11 đọc lỗi -> Báo lỗi null, khóa mở sào tự động', status: 'PASS' });
+  assert.strictEqual(sim.rodState, 'RETRACTED', 'TC08: DHT22 đọc lỗi tuyệt đối không được mở sào tự động');
+  results.push({ id: 'TC08', name: 'DHT22 đọc lỗi -> Báo lỗi null, khóa mở sào tự động', status: 'PASS' });
 
   // --------------------------------------------------------------------------
   // TC09 & TC10: Kiểm tra bộ lọc 60s của W18, phát hiện khoảng trống mất mạng của W19 & Simulation Mode

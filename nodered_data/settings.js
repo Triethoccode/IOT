@@ -570,17 +570,54 @@ module.exports = {
      * will allow the `os` module to be accessed in a Function node using:
      *    global.get("os")
      */
-    functionGlobalContext: {
-        aeroDryAuth: new (require('./lib/auth-service').AuthService)(),
-        aeroDryControl: new (require('./lib/control-gateway').ControlGateway)({
+    functionGlobalContext: (() => {
+        const tab1Uplink = require('../backend/tab1_uplink');
+        const tab2Control = require('../backend/tab2_control');
+        const tab3Alerts = require('../backend/tab3_alerts');
+        const tab4Api = require('../backend/tab4_api');
+        const { AuthService } = require('../backend/auth');
+        const { FirestoreService } = require('../backend/services/firestoreService');
+        const { createAeroDryBackend } = require('../backend/services/index');
+
+        const firestoreService = new FirestoreService();
+        const authService = new AuthService();
+        const controlGateway = new tab2Control.ControlGateway({
             verifyIdentity: (user, password) => {
-              const auth = new (require('./lib/auth-service').AuthService)();
+              const auth = new AuthService();
               return auth.verifyCredentials(user, password);
+            },
+            firestoreService
+        });
+        firestoreService.getAllDevices().then(devs => {
+          if (Array.isArray(devs)) {
+            for (const doc of devs) {
+              if (doc && doc.device_id && doc.actuators) {
+                controlGateway.updateShadow(doc.device_id, {
+                  fan_state: doc.actuators.fan_state,
+                  rod_state: doc.actuators.rod_state,
+                  light_state: doc.actuators.light_state,
+                  control_mode: doc.actuators.control_mode,
+                  light_mode: doc.actuators.light_mode,
+                  total_drying_sec: doc.drying?.total_drying_sec || doc.drying?.drying_seconds || 0
+                });
+              }
             }
-        }),
-        aeroDryRoute: require('./lib/route-message').routeMessage,
-        aeroDryBackend: require('../backend_cloud_notify/src/index').createAeroDryBackend(),
-    },
+          }
+        }).catch(() => {});
+        return {
+            // Nhóm Function Node chuẩn hóa 1-đối-1 theo 4 Tab xử lý trên Node-RED
+            aeroDryTab1: tab1Uplink,
+            aeroDryTab2: tab2Control,
+            aeroDryTab3: tab3Alerts,
+            aeroDryTab4: tab4Api,
+            // Service & Context dùng chung
+            aeroDryTelemetry: tab1Uplink.processTelemetry,
+            aeroDryAuth: authService,
+            aeroDryControl: controlGateway,
+            aeroDryRoute: tab2Control.routeMessage,
+            aeroDryBackend: createAeroDryBackend({}, { firestoreService }),
+        };
+    })(),
 
     /** The maximum number of messages nodes will buffer internally as part of their
      * operation. This applies across a range of nodes that operate on message sequences.
