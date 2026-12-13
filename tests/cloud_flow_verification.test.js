@@ -179,15 +179,19 @@ describe('W18, W19, W21 - Cloud Flow Node-RED & Backend Verification', () => {
     assert.strictEqual(found, undefined, 'Simulation event must NEVER be saved to Firestore');
   });
 
-  it('fn_emergency_alert deduplicates concurrent messages with the same event_id', async () => {
+  it('fn_emergency_alert deduplicates concurrent messages with the same event_id', async (t) => {
     let pushCalls = 0;
     let emailCalls = 0;
-    const backend = createAeroDryBackend({}, {
+    const backend = createAeroDryBackend({
+      deviceId: 'esp32_01',
+      pushsafer: { privateKey: 'TEST_PUSHSAFER_KEY', deviceId: 'phone_owner' },
+    }, {
       transports: {
         pushSender: async () => { pushCalls++; return { ok: true }; },
         emailSender: async () => { emailCalls++; return { ok: true }; }
       }
     });
+    const dispatch = t.mock.method(backend.notificationService, 'processAlertEvent');
     const alertFn = flows.find(n => n.id === 'fn_emergency_alert');
 
     const flowContext = new Map();
@@ -220,13 +224,12 @@ describe('W18, W19, W21 - Cloud Flow Node-RED & Backend Verification', () => {
     const out1 = runAlertNode({ payload: alert1 });
     const out2 = runAlertNode({ payload: alert1 }); // duplicate event_id
 
-    // Wait for async notification dispatch
-    await new Promise(r => setTimeout(r, 600));
-
     assert.ok(out1[0], 'First message must be accepted');
     assert.strictEqual(out2[0], null, 'Second message with same event_id must be suppressed');
     assert.strictEqual(out2[1], null, 'Second message email must be suppressed');
     assert.strictEqual(out2[2], null, 'Second message toast must be suppressed');
+    assert.equal(dispatch.mock.callCount(), 1, 'Only the first message should reach the notification service');
+    await dispatch.mock.calls[0].result;
     assert.equal(pushCalls, 1, 'Only exactly 1 PushSafer call should be dispatched');
     assert.equal(emailCalls, 1, 'Only exactly 1 Email SMTP call should be dispatched');
   });
