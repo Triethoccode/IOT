@@ -29,16 +29,10 @@ function processSession(msg, flow, global, node) {
             doc_id: (data.batch_id || "BATCH_001") + "_S" + String(data.session_id || sessions.length + 1).padStart(3, "0"),
             batch_id: data.batch_id || flow.get("current_batch_id") || "BATCH_001",
             session_id: Number(data.session_id || sessions.length + 1),
-            start_time: new Date(startMs).toLocaleTimeString("vi-VN"),
-            end_time: new Date(endMs).toLocaleTimeString("vi-VN"),
-            start_time_iso: new Date(startMs).toISOString(),
-            end_time_iso: new Date(endMs).toISOString(),
             start_time_ms: startMs,
             end_time_ms: endMs,
             duration_sec: durSec,
-            duration_min: Math.round(durSec / 60),
             retract_reason: data.reason || "MANUAL_OR_AUTO",
-            retract_reason_vi: data.reason_vi || "",
             interrupted: Boolean(data.interrupted),
             timestamp_ms: nowMs
         });

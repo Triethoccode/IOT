@@ -1,7 +1,3 @@
-/**
- * W19 (Phần của Phong) – TRUY VẤN DỮ LIỆU LỊCH SỬ 24 GIỜ TỪ FIRESTORE
- * Phụ trách: Tạ Bỉnh Phong (24127100) – Cung cấp dữ liệu lịch sử cho Triết vẽ biểu đồ & hiển thị nhật ký
- */
 const defaultConfig = require('./config');
 
 function formatDurationHMS(totalSec) {
@@ -10,6 +6,42 @@ function formatDurationHMS(totalSec) {
   const m = String(Math.floor((sec % 3600) / 60)).padStart(2, '0');
   const s = String(sec % 60).padStart(2, '0');
   return `${h}:${m}:${s}`;
+}
+
+function deriveWetLabel(wetPercent) {
+  const wetPct = Number(wetPercent ?? 0);
+  if (wetPct >= 50) return 'HEAVY_WET';
+  if (wetPct >= 30) return 'WET';
+  if (wetPct >= 15) return 'TRANSITION';
+  return 'DRY';
+}
+
+const RETRACT_REASON_VI_MAP = {
+  RAIN: 'Thu sào tự động do phát hiện mưa',
+  AUTO_RAIN_RETRACT: 'Thu sào tự động do phát hiện mưa',
+  HIGH_HUMIDITY: 'Thu sào tự động do độ ẩm cao',
+  HIGH_HUMIDITY_PROLONGED: 'Thu sào do độ ẩm cao kéo dài',
+  DARKNESS: 'Thu sào tự động do trời tối',
+  MANUAL_WEB: 'Thu sào thủ công qua Web',
+  MANUAL_BTN: 'Thu sào thủ công bằng nút nhấn',
+  BATCH_RESET: 'Đặt lại mẻ phơi mới',
+  POWER_LOSS: 'Gián đoạn do mất điện',
+  NONE: 'Không có',
+};
+
+function formatRetractReasonVi(code) {
+  return RETRACT_REASON_VI_MAP[code] || code || '';
+}
+
+const EVENT_TITLE_VI_MAP = {
+  AUTO_RAIN_RETRACT: 'Cảnh báo mưa — Đã thu sào tự động',
+  MANUAL_RAIN_WARNING: 'Cảnh báo mưa khi đang ở chế độ Thủ công',
+  HIGH_HUMIDITY_PROLONGED: 'Cảnh báo độ ẩm cao kéo dài',
+  DHT_SENSOR_ERROR: 'Lỗi cảm biến nhiệt độ/độ ẩm DHT11',
+};
+
+function formatEventTitleVi(code) {
+  return EVENT_TITLE_VI_MAP[code] || 'Sự kiện hệ thống';
 }
 
 class HistoryQueryService {
@@ -65,39 +97,37 @@ class HistoryQueryService {
     const totalDryingSec24h = sessions.reduce((acc, s) => acc + Number(s.duration_sec || 0), 0);
     const activeBatch = batches.length > 0 ? batches[0] : null;
 
-    // Chuẩn hóa danh sách nhật ký phiên phơi & nguyên nhân thu sào cho Triết hiển thị
+    // Chuẩn hóa danh sách nhật ký phiên phơi & nguyên nhân thu sào cho UI (tính các trường hiển thị lúc đọc)
     const sessionLogs = sessions.map((s) => ({
-      doc_id: s.doc_id,
+      doc_id: s.doc_id || `${s.batch_id}_S${String(s.session_id || 0).padStart(3, '0')}`,
       batch_id: s.batch_id,
       session_id: s.session_id,
       status: s.status,
       start_time_ms: s.start_time_ms,
       end_time_ms: s.end_time_ms,
-      start_time_iso: s.start_time_iso,
-      end_time_iso: s.end_time_iso,
+      start_time_iso: s.start_time_iso || (s.start_time_ms ? new Date(s.start_time_ms).toISOString() : null),
+      end_time_iso: s.end_time_iso || (s.end_time_ms ? new Date(s.end_time_ms).toISOString() : null),
       duration_sec: s.duration_sec,
       duration_hms: formatDurationHMS(s.duration_sec),
       batch_total_drying_sec: s.batch_total_drying_sec,
       batch_total_hms: s.formatted_batch_total || formatDurationHMS(s.batch_total_drying_sec),
       trigger_mode: s.trigger_mode,
       retract_reason: s.retract_reason,
-      retract_reason_vi: s.retract_reason_vi,
+      retract_reason_vi: s.retract_reason_vi || formatRetractReasonVi(s.retract_reason),
       interrupted: Boolean(s.interrupted),
-      time_synced: Boolean(s.time_synced),
     }));
 
     const eventLogs = events.map((e) => ({
       event_id: e.event_id,
       timestamp_ms: e.timestamp_ms,
-      created_at_iso: e.created_at_iso,
+      created_at_iso: e.created_at_iso || (e.timestamp_ms ? new Date(e.timestamp_ms).toISOString() : null),
       event_code: e.event_code,
-      title_vi: e.title_vi,
+      title_vi: e.title_vi || formatEventTitleVi(e.event_code),
       message_vi: e.message_vi,
       batch_id: e.batch_id,
       total_drying_sec: e.total_drying_sec,
       formatted_time: e.formatted_time || formatDurationHMS(e.total_drying_sec),
       rod_state: e.rod_state,
-      control_mode: e.control_mode,
       notification_status: e.notification_status,
     }));
 
@@ -195,7 +225,7 @@ class HistoryQueryService {
         temperature_c: curr.dht_valid ? curr.temperature_c : null,
         humidity_pct: curr.dht_valid ? curr.humidity_pct : null,
         wet_percent: curr.wet_percent,
-        wet_label: curr.wet_label,
+        wet_label: curr.wet_label || deriveWetLabel(curr.wet_percent),
         rod_state: curr.rod_state,
         is_gap_marker: false,
       });
@@ -219,7 +249,7 @@ class HistoryQueryService {
           .orderBy('timestamp_ms', 'asc')
           .limit(limit)
           .get();
-        return snap.docs.map((d) => d.data()).filter((d) => !d.is_simulation);
+        return snap.docs.map((d) => ({ sample_id: d.id, ...d.data() })).filter((d) => !d.is_simulation);
       } catch (err) {
         // Fallback sang memoryStore nếu query cloud bị lỗi (ví dụ thiếu composite index)
       }
@@ -252,7 +282,7 @@ class HistoryQueryService {
           .limit(limit)
           .get();
         if (snap.size > 0) {
-          return snap.docs.map((d) => d.data()).filter((d) => !d.is_simulation);
+          return snap.docs.map((d) => ({ doc_id: d.id, ...d.data() })).filter((d) => !d.is_simulation);
         }
       } catch (err) {
         // Fallback sang memoryStore
@@ -287,7 +317,7 @@ class HistoryQueryService {
           .limit(limit)
           .get();
         if (snap.size > 0) {
-          return snap.docs.map((d) => d.data()).filter((d) => !d.is_simulation);
+          return snap.docs.map((d) => ({ event_id: d.id, ...d.data() })).filter((d) => !d.is_simulation);
         }
       } catch (err) {
         // Fallback sang memoryStore

@@ -1,15 +1,14 @@
 'use strict';
 
 /**
- * Organizes nodered_data/flows.json into 5 clean functional tabs with visual
- * Node-RED Group frames, aligned coordinates, and cross-tab link in/out bridges.
+ * Organizes nodered_data/flows.json into 4 clean functional tabs with visual
+ * Node-RED Group frames, aligned coordinates, and minimal cross-tab links.
  *
  * Tabs:
- *   1. tab_uplink_telemetry  - 1. Uplink & Telemetry
+ *   1. tab_uplink_telemetry  - 1. Uplink & Telemetry (gồm các widget hiển thị trực tiếp)
  *   2. tab_aerodry_flow      - 2. Control Gateway & Web UI
- *   3. tab_alerts_w21        - 3. Cảnh báo & Thông báo (W21)
+ *   3. tab_alerts_w21        - 3. Cảnh báo & Thông báo
  *   4. tab_rest_api          - 4. REST API Backend
- *   5. tab_legacy_widgets    - 5. Legacy UI Widgets
  */
 function applyFiveTabLayout(inputNodes) {
   let nodes = inputNodes.filter(n =>
@@ -34,13 +33,12 @@ function applyFiveTabLayout(inputNodes) {
     return node;
   };
 
-  // 1. Define the 5 functional tabs in display order
+  // 1. Define the 4 functional tabs in display order
   const tabs = [
-    { id: 'tab_uplink_telemetry', type: 'tab', label: '1. Uplink & Telemetry', disabled: false, info: 'Thu thập telemetry ESP32 (2.5s), lưu Firestore (60s), đẩy ThingSpeak (16s) và ghi nhận phiên phơi (session).' },
+    { id: 'tab_uplink_telemetry', type: 'tab', label: '1. Uplink & Telemetry', disabled: false, info: 'Thu thập telemetry ESP32 (2.5s), hiển thị đồng hồ/biểu đồ trực tiếp, lưu Firestore (60s), đẩy ThingSpeak (16s) và ghi nhận phiên phơi (session).' },
     { id: 'tab_aerodry_flow', type: 'tab', label: '2. Control Gateway & Web UI', disabled: false, info: 'Giao diện Web Dashboard (ui_stitch_webapp) và cổng điều khiển tập trung (xác thực, lệnh MQTT, ACK, heartbeat, watchdog).' },
-    { id: 'tab_alerts_w21', type: 'tab', label: '3. Cảnh báo & Thông báo', disabled: false, info: 'Xử lý sự kiện cảnh báo mưa / độ ẩm cao, chống gửi trùng và gửi PushSafer + Email SMTP.' },
+    { id: 'tab_alerts_w21', type: 'tab', label: '3. Cảnh báo & Thông báo', disabled: false, info: 'Xử lý sự kiện cảnh báo mưa / độ ẩm cao, chống gửi trùng, gửi PushSafer + Email SMTP và bật Popup cảnh báo Web.' },
     { id: 'tab_rest_api', type: 'tab', label: '4. REST API Backend', disabled: false, info: 'Các cổng HTTP API phục vụ Web Dashboard: Auth OTP, Lịch sử 24h, ThingSpeak, Admin Portal, Device Shadow.' },
-    { id: 'tab_legacy_widgets', type: 'tab', label: '5. Legacy UI Widgets', disabled: false, info: 'Các widget hiển thị nền cũ của node-red-dashboard (tách riêng để luồng chính gọn gàng).' },
   ];
 
   // 2. Add dedicated HTTP response nodes for clean zero-crossing API groups
@@ -100,7 +98,7 @@ function applyFiveTabLayout(inputNodes) {
     inTab: 'tab_aerodry_flow',
     outName: '→ Web UI (Telemetry)',
     inName: '← Telemetry (Tab 1)',
-    outX: 895, outY: 610,
+    outX: 905, outY: 685,
     inX: 115, inY: 115,
     inWires: [['ui_stitch_webapp']]
   });
@@ -118,81 +116,35 @@ function applyFiveTabLayout(inputNodes) {
     inWires: [['ui_stitch_webapp']]
   });
 
-  // Alerts -> Legacy Toast (Tab 3 -> Tab 5)
+  // Connection status -> Online Text (Tab 2 -> Tab 1)
   addLinkPair({
-    outId: 'link_out_alert_toast',
-    inId: 'link_in_alert_toast',
-    outTab: 'tab_alerts_w21',
-    inTab: 'tab_legacy_widgets',
-    outName: '→ Toast (Tab 5)',
-    inName: '← Alert Toast (Tab 3)',
-    outX: 905, outY: 275,
-    inX: 115, inY: 820,
-    inWires: [['ui_toast_emergency']]
+    outId: 'link_out_conn_online',
+    inId: 'link_in_conn_online',
+    outTab: 'tab_aerodry_flow',
+    inTab: 'tab_uplink_telemetry',
+    outName: '→ Online Status (Tab 1)',
+    inName: '← Online Status (Tab 2)',
+    outX: 1335, outY: 410,
+    inX: 760, inY: 180,
+    inWires: [['ui_text_online']]
   });
 
-  // Connection status -> Legacy Online Text (Tab 2 -> Tab 5)
-  addNode({
-    id: 'link_out_conn_online',
-    type: 'link out',
-    z: 'tab_aerodry_flow',
-    name: '→ Online Status (Tab 5)',
-    mode: 'link',
-    links: ['link_in_legacy_2'],
-    x: 1335,
-    y: 410,
-    wires: []
-  });
-
-  // Telemetry outputs 0..11 -> Legacy Display Widgets (Tab 1 -> Tab 5)
-  const legacyTargets = [
-    { idx: 0, label: 'RSSI', inY: 100, wires: [['ui_gauge_rssi']] },
-    { idx: 1, label: 'IP', inY: 150, wires: [['ui_text_ip']] },
-    { idx: 2, label: 'Online', inY: 200, wires: [['ui_text_online']], extraOutLink: 'link_out_conn_online' },
-    { idx: 3, label: 'Temp', inY: 310, wires: [['ui_gauge_temp', 'ui_chart_temp_hum']] },
-    { idx: 4, label: 'Hum', inY: 360, wires: [['ui_gauge_hum', 'ui_chart_temp_hum']] },
-    { idx: 5, label: 'Rain', inY: 410, wires: [['ui_gauge_rain']] },
-    { idx: 6, label: 'Weather', inY: 460, wires: [['ui_text_weather']] },
-    { idx: 7, label: 'Rack', inY: 570, wires: [['ui_text_rack_status']] },
-    { idx: 8, label: 'ExtAt', inY: 620, wires: [['ui_text_extended_at']] },
-    { idx: 9, label: 'RetAt', inY: 670, wires: [['ui_text_retracted_at']] },
-    { idx: 10, label: 'Total', inY: 720, wires: [['ui_text_drying_total']] },
-    { idx: 11, label: 'Advice', inY: 770, wires: [['ui_text_dryer_advice']] },
-  ];
-
-  for (const item of legacyTargets) {
-    const outId = `link_out_legacy_${item.idx}`;
-    const inId = `link_in_legacy_${item.idx}`;
-    addNode({
-      id: outId,
-      type: 'link out',
-      z: 'tab_uplink_telemetry',
-      name: `→ Legacy ${item.label}`,
-      mode: 'link',
-      links: [inId],
-      x: 895,
-      y: 90 + item.idx * 40,
-      wires: []
-    });
-    const inLinks = [outId];
-    if (item.extraOutLink) inLinks.push(item.extraOutLink);
-    addNode({
-      id: inId,
-      type: 'link in',
-      z: 'tab_legacy_widgets',
-      name: `← ${item.label}`,
-      links: inLinks,
-      x: 115,
-      y: item.inY,
-      wires: item.wires
-    });
-  }
-
-  // 4. Re-wire cross-tab outputs cleanly
+  // 4. Re-wire outputs directly without intermediate legacy links
   const telemetryFn = byId('fn_process_telemetry');
   if (telemetryFn) {
     telemetryFn.wires = [
-      ...legacyTargets.map(t => [`link_out_legacy_${t.idx}`]),
+      ['ui_gauge_rssi'],
+      ['ui_text_ip'],
+      ['ui_text_online'],
+      ['ui_gauge_temp', 'ui_chart_temp_hum'],
+      ['ui_gauge_hum', 'ui_chart_temp_hum'],
+      ['ui_gauge_rain'],
+      ['ui_text_weather'],
+      ['ui_text_rack_status'],
+      ['ui_text_extended_at'],
+      ['ui_text_retracted_at'],
+      ['ui_text_drying_total'],
+      ['ui_text_dryer_advice'],
       ['debug_firestore_record', 'link_out_telemetry_to_ui']
     ];
   }
@@ -202,7 +154,7 @@ function applyFiveTabLayout(inputNodes) {
     alertFn.wires = [
       ['debug_pushsafer', 'link_out_alert_to_ui'],
       ['debug_smtp_email'],
-      ['link_out_alert_toast']
+      ['ui_toast_emergency']
     ];
   }
 
@@ -221,13 +173,28 @@ function applyFiveTabLayout(inputNodes) {
 
   // 5. Place every node on its target tab & aligned (x, y) coordinates
   const placement = {
-    // --- TAB 1: UPLINK & TELEMETRY ---
-    mqtt_in_telemetry:      { z: 'tab_uplink_telemetry', x: 200, y: 340 },
-    fn_process_telemetry:   { z: 'tab_uplink_telemetry', x: 540, y: 340 },
-    debug_firestore_record: { z: 'tab_uplink_telemetry', x: 960, y: 560 },
-    mqtt_in_session:        { z: 'tab_uplink_telemetry', x: 200, y: 740 },
-    fn_process_session:     { z: 'tab_uplink_telemetry', x: 540, y: 740 },
-    debug_session_record:   { z: 'tab_uplink_telemetry', x: 920, y: 740 },
+    // --- TAB 1: UPLINK & TELEMETRY (kèm các đồng hồ/nhãn hiển thị trực tiếp) ---
+    mqtt_in_telemetry:      { z: 'tab_uplink_telemetry', x: 180, y: 370 },
+    fn_process_telemetry:   { z: 'tab_uplink_telemetry', x: 510, y: 370 },
+    ui_gauge_rssi:          { z: 'tab_uplink_telemetry', x: 960, y: 90 },
+    ui_text_ip:             { z: 'tab_uplink_telemetry', x: 960, y: 135 },
+    ui_text_online:         { z: 'tab_uplink_telemetry', x: 960, y: 180 },
+    ui_gauge_temp:          { z: 'tab_uplink_telemetry', x: 960, y: 225 },
+    ui_gauge_hum:           { z: 'tab_uplink_telemetry', x: 960, y: 270 },
+    ui_gauge_rain:          { z: 'tab_uplink_telemetry', x: 960, y: 315 },
+    ui_text_weather:        { z: 'tab_uplink_telemetry', x: 960, y: 360 },
+    ui_text_rack_status:    { z: 'tab_uplink_telemetry', x: 960, y: 405 },
+    ui_text_extended_at:    { z: 'tab_uplink_telemetry', x: 960, y: 450 },
+    ui_text_retracted_at:   { z: 'tab_uplink_telemetry', x: 960, y: 495 },
+    ui_text_drying_total:   { z: 'tab_uplink_telemetry', x: 960, y: 540 },
+    ui_text_dryer_advice:   { z: 'tab_uplink_telemetry', x: 960, y: 585 },
+    debug_firestore_record: { z: 'tab_uplink_telemetry', x: 960, y: 635 },
+    ui_chart_temp_hum:      { z: 'tab_uplink_telemetry', x: 1290, y: 248 },
+    ui_chart_sessions:      { z: 'tab_uplink_telemetry', x: 1290, y: 335 },
+
+    mqtt_in_session:        { z: 'tab_uplink_telemetry', x: 180, y: 785 },
+    fn_process_session:     { z: 'tab_uplink_telemetry', x: 510, y: 785 },
+    debug_session_record:   { z: 'tab_uplink_telemetry', x: 960, y: 785 },
 
     // --- TAB 2: CONTROL GATEWAY & WEB UI ---
     ui_stitch_webapp:       { z: 'tab_aerodry_flow', x: 430, y: 145 },
@@ -256,7 +223,8 @@ function applyFiveTabLayout(inputNodes) {
     fn_trigger_sim_alert:   { z: 'tab_alerts_w21', x: 200, y: 220 },
     fn_emergency_alert:     { z: 'tab_alerts_w21', x: 540, y: 180 },
     debug_pushsafer:        { z: 'tab_alerts_w21', x: 960, y: 115 },
-    debug_smtp_email:       { z: 'tab_alerts_w21', x: 960, y: 220 },
+    debug_smtp_email:       { z: 'tab_alerts_w21', x: 960, y: 215 },
+    ui_toast_emergency:     { z: 'tab_alerts_w21', x: 960, y: 265 },
 
     // --- TAB 4: REST API BACKEND ---
     http_in_auth_request_otp:    { z: 'tab_rest_api', x: 190, y: 100 },
@@ -287,25 +255,6 @@ function applyFiveTabLayout(inputNodes) {
     http_in_pushsafer_qr:        { z: 'tab_rest_api', x: 190, y: 790 },
     fn_pushsafer_qr:             { z: 'tab_rest_api', x: 540, y: 790 },
     http_out_pushsafer_qr:       { z: 'tab_rest_api', x: 910, y: 790 },
-
-    // --- TAB 5: LEGACY UI WIDGETS ---
-    ui_gauge_rssi:        { z: 'tab_legacy_widgets', x: 330, y: 100 },
-    ui_text_ip:           { z: 'tab_legacy_widgets', x: 330, y: 150 },
-    ui_text_online:       { z: 'tab_legacy_widgets', x: 330, y: 200 },
-
-    ui_gauge_temp:        { z: 'tab_legacy_widgets', x: 330, y: 310 },
-    ui_gauge_hum:         { z: 'tab_legacy_widgets', x: 330, y: 360 },
-    ui_gauge_rain:        { z: 'tab_legacy_widgets', x: 330, y: 410 },
-    ui_text_weather:      { z: 'tab_legacy_widgets', x: 330, y: 460 },
-    ui_chart_temp_hum:    { z: 'tab_legacy_widgets', x: 640, y: 335 },
-    ui_chart_sessions:    { z: 'tab_legacy_widgets', x: 640, y: 435 },
-
-    ui_text_rack_status:  { z: 'tab_legacy_widgets', x: 330, y: 570 },
-    ui_text_extended_at:  { z: 'tab_legacy_widgets', x: 330, y: 620 },
-    ui_text_retracted_at: { z: 'tab_legacy_widgets', x: 330, y: 670 },
-    ui_text_drying_total: { z: 'tab_legacy_widgets', x: 330, y: 720 },
-    ui_text_dryer_advice: { z: 'tab_legacy_widgets', x: 330, y: 770 },
-    ui_toast_emergency:   { z: 'tab_legacy_widgets', x: 330, y: 820 },
   };
 
   for (const [id, pos] of Object.entries(placement)) {
@@ -323,12 +272,17 @@ function applyFiveTabLayout(inputNodes) {
     {
       id: 'grp_uplink_telemetry',
       z: 'tab_uplink_telemetry',
-      name: '1A. Telemetry cảm biến (2.5s) → Firestore (60s) & ThingSpeak (16s)',
+      name: '1A. Telemetry cảm biến (2.5s) → Đồng hồ/Biểu đồ, Firestore (60s) & ThingSpeak (16s)',
       color: '#0284c7',
-      x: 54, y: 49, w: 1052, h: 602,
+      x: 54, y: 49, w: 1380, h: 677,
       members: [
-        'mqtt_in_telemetry', 'fn_process_telemetry', 'debug_firestore_record', 'link_out_telemetry_to_ui',
-        ...legacyTargets.map(t => `link_out_legacy_${t.idx}`)
+        'mqtt_in_telemetry', 'fn_process_telemetry', 'link_in_conn_online',
+        'ui_gauge_rssi', 'ui_text_ip', 'ui_text_online',
+        'ui_gauge_temp', 'ui_gauge_hum', 'ui_gauge_rain', 'ui_text_weather',
+        'ui_text_rack_status', 'ui_text_extended_at', 'ui_text_retracted_at',
+        'ui_text_drying_total', 'ui_text_dryer_advice',
+        'ui_chart_temp_hum', 'ui_chart_sessions',
+        'debug_firestore_record', 'link_out_telemetry_to_ui'
       ]
     },
     {
@@ -336,7 +290,7 @@ function applyFiveTabLayout(inputNodes) {
       z: 'tab_uplink_telemetry',
       name: '1B. Phiên phơi & Mẻ đồ (Session MQTT → Firestore)',
       color: '#0d9488',
-      x: 54, y: 699, w: 1052, h: 82,
+      x: 54, y: 744, w: 1380, h: 82,
       members: ['mqtt_in_session', 'fn_process_session', 'debug_session_record']
     },
 
@@ -378,10 +332,10 @@ function applyFiveTabLayout(inputNodes) {
       z: 'tab_alerts_w21',
       name: '3A. Cảnh báo khẩn cấp (PushSafer API + Email SMTP + Popup Web)',
       color: '#e11d48',
-      x: 54, y: 69, w: 1052, h: 247,
+      x: 54, y: 69, w: 1072, h: 242,
       members: [
         'mqtt_in_alert', 'fn_trigger_sim_alert', 'fn_emergency_alert',
-        'debug_pushsafer', 'debug_smtp_email', 'link_out_alert_to_ui', 'link_out_alert_toast'
+        'debug_pushsafer', 'debug_smtp_email', 'link_out_alert_to_ui', 'ui_toast_emergency'
       ]
     },
 
@@ -420,40 +374,6 @@ function applyFiveTabLayout(inputNodes) {
         'http_in_device_actuators', 'fn_device_actuators', 'http_out_device_actuators',
         'http_in_alert_demo', 'fn_alert_demo', 'http_out_alert_demo',
         'http_in_pushsafer_qr', 'fn_pushsafer_qr', 'http_out_pushsafer_qr'
-      ]
-    },
-
-    // Tab 5
-    {
-      id: 'grp_legacy_conn',
-      z: 'tab_legacy_widgets',
-      name: 'Kết nối & Trạng thái',
-      color: '#0284c7',
-      x: 54, y: 59, w: 432, h: 182,
-      members: ['link_in_legacy_0', 'ui_gauge_rssi', 'link_in_legacy_1', 'ui_text_ip', 'link_in_legacy_2', 'ui_text_online']
-    },
-    {
-      id: 'grp_legacy_sensors',
-      z: 'tab_legacy_widgets',
-      name: 'Cảm biến & Biểu đồ cũ',
-      color: '#059669',
-      x: 54, y: 269, w: 762, h: 232,
-      members: [
-        'link_in_legacy_3', 'ui_gauge_temp', 'link_in_legacy_4', 'ui_gauge_hum',
-        'link_in_legacy_5', 'ui_gauge_rain', 'link_in_legacy_6', 'ui_text_weather',
-        'ui_chart_temp_hum', 'ui_chart_sessions'
-      ]
-    },
-    {
-      id: 'grp_legacy_rack',
-      z: 'tab_legacy_widgets',
-      name: 'Trạng thái Giàn phơi & Toast',
-      color: '#d97706',
-      x: 54, y: 529, w: 432, h: 332,
-      members: [
-        'link_in_legacy_7', 'ui_text_rack_status', 'link_in_legacy_8', 'ui_text_extended_at',
-        'link_in_legacy_9', 'ui_text_retracted_at', 'link_in_legacy_10', 'ui_text_drying_total',
-        'link_in_legacy_11', 'ui_text_dryer_advice', 'link_in_alert_toast', 'ui_toast_emergency'
       ]
     },
   ];

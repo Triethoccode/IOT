@@ -124,11 +124,8 @@ function provisionAdminUser(msg, flow, global, node) {
 
             for (const dev of assigned_devices) {
                 firestore._saveDoc('devices', dev, {
-                    device_id: dev,
                     owner_email: email,
-                    owner_name: fullName,
                     status: 'ONLINE',
-                    model: 'SmartBreeze Pro V1',
                     ...(pushsaferDeviceId ? { pushsafer_device_id: pushsaferDeviceId } : {}),
                     updated_at_ms: Date.now()
                 }, true).catch(e => console.warn('Lỗi Firestore _saveDoc device:', e.message));

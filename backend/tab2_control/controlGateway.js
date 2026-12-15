@@ -169,8 +169,7 @@ class ControlGateway {
         control_mode: s.control_mode,
         light_mode: s.light_mode
       }, {
-        total_drying_sec: s.drying_seconds,
-        drying_seconds: s.drying_seconds
+        total_drying_sec: s.drying_seconds
       }, now).catch?.(() => {});
     }
     return { ...s };

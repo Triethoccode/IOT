@@ -1,7 +1,3 @@
-/**
- * WORKER KẾT NỐI MQTT TỪ ESP32 -> LƯU FIRESTORE (W18) & GỬI CẢNH BÁO PUSHSAFER/EMAIL (W21)
- * Phụ trách: Tạ Bỉnh Phong (24127100)
- */
 const defaultConfig = require('./config');
 
 class AeroDryMqttWorker {

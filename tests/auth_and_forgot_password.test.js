@@ -204,7 +204,7 @@ test('NotificationService: multi-device PushSafer routing (isolates alerts per d
 
   const pushCalls = [];
   const notify = new NotificationService({
-    deviceId: 'esp32_01',
+    deviceId: 'esp32_owner_test',
     pushsafer: { privateKey: 'TEST_PUSHSAFER_KEY', deviceId: 'phone_owner' },
   }, {
     firestoreService: fsService,
@@ -243,10 +243,10 @@ test('NotificationService: multi-device PushSafer routing (isolates alerts per d
   assert.equal(res3.pushsafer.ok, true);
   assert.equal(pushCalls[1].pushDeviceId, 'phone_customer_c');
 
-  // 4. esp32_01 (chủ sở hữu) -> Nhận push theo cấu hình Group ID của chủ sở hữu
+  // 4. esp32_owner_test (chủ sở hữu) -> Nhận push theo cấu hình mặc định của chủ sở hữu
   const resOwner = await notify.processAlertEvent({
     event_id: 'EVT_PUSH_OWNER',
-    device_id: 'esp32_01',
+    device_id: 'esp32_owner_test',
     event_code: 'AUTO_RAIN_RETRACT',
   });
   assert.equal(resOwner.pushsafer.ok, true);

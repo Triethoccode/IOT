@@ -1,7 +1,3 @@
-/**
- * W21 – MODULE THÔNG BÁO ĐẨY PUSHSAFER & EMAIL SMTP (Chống gửi trùng & Thử lại có giới hạn)
- * Phụ trách: Tạ Bỉnh Phong (24127100) – Nhận từ Triết
- */
 const https = require('https');
 const querystring = require('querystring');
 const defaultConfig = require('./config');

@@ -63,8 +63,7 @@ function updateDeviceActuators(msg, flow, global, node) {
             control_mode: body.control_mode || patch.control_mode || "AUTO",
             light_mode: body.light_mode || patch.light_mode || "AUTO"
         }, {
-            total_drying_sec: Number(body.drying_seconds || 0),
-            drying_seconds: Number(body.drying_seconds || 0)
+            total_drying_sec: Number(body.drying_seconds || 0)
         }, nowMs).then(() => {
             msg.payload = { ok: true, device_id: deviceId, updated_at_ms: nowMs };
             msg.statusCode = 200;

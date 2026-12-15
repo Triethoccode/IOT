@@ -5,7 +5,7 @@
       "queryScope": "COLLECTION",
       "fields": [
         { "fieldPath": "device_id", "order": "ASCENDING" },
-        { "fieldPath": "updated_at_ms", "order": "ASCENDING" }
+        { "fieldPath": "timestamp_ms", "order": "ASCENDING" }
       ]
     },
     {
@@ -13,7 +13,7 @@
       "queryScope": "COLLECTION",
       "fields": [
         { "fieldPath": "device_id", "order": "ASCENDING" },
-        { "fieldPath": "timestamp_ms", "order": "ASCENDING" }
+        { "fieldPath": "updated_at_ms", "order": "DESCENDING" }
       ]
     },
     {
@@ -21,7 +21,7 @@
       "queryScope": "COLLECTION",
       "fields": [
         { "fieldPath": "device_id", "order": "ASCENDING" },
-        { "fieldPath": "timestamp_ms", "order": "ASCENDING" }
+        { "fieldPath": "timestamp_ms", "order": "DESCENDING" }
       ]
     }
   ],
