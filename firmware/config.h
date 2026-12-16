@@ -69,10 +69,10 @@
 #define WET_THRESHOLD_DRY_MAX_PCT   15    // < 15%: Điều kiện mức ướt để được tính là Khô trở lại
 // Vùng chuyển tiếp mức ướt: 15% <= wet_percent < 30% -> Giữ trạng thái hiện có, không đếm chờ khô
 
-// --- 4.2. Ngưỡng Độ ẩm không khí DHT11 (Bảng 3.1) ---
-#define HUMIDITY_RETRACT_PCT        85.0f // >= 85%: Độ ẩm cao -> Thu sào
-#define HUMIDITY_DRY_MAX_PCT        82.0f // < 82%: Điều kiện độ ẩm để được tính là Khô trở lại
-// Vùng chuyển tiếp độ ẩm: 82% <= humidity < 85% -> Giữ trạng thái hiện có, không đếm chờ khô
+// --- 4.2. Ngưỡng Độ ẩm không khí DHT11 (đồng bộ 58% - 60%) ---
+#define HUMIDITY_RETRACT_PCT        60.0f // >= 60%: Độ ẩm cao -> Thu sào
+#define HUMIDITY_DRY_MAX_PCT        58.0f // < 58%: Điều kiện độ ẩm để được tính là Khô trở lại
+// Vùng chuyển tiếp độ ẩm: 58% <= humidity < 60% -> Giữ trạng thái hiện có, không đếm chờ khô
 
 // --- 4.3. Hiệu chỉnh ADC Cảm biến ánh sáng LDR & Khoảng trễ sáng/tối ---
 // Hiệu chỉnh theo module quang trở thực tế: Sáng ~200..500, Che kín tối ~2300+

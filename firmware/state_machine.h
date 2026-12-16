@@ -43,6 +43,25 @@ private:
   AlertEventCallback       _on_alert;
   HardwareActuatorCallback _on_actuator_change;
   bool                     _state_dirty; // Báo hiệu có thay đổi trạng thái cần publish /state
+  bool                     _manual_retract_hold; // Giữ sào thu sau khi người dùng chủ động thu trong lúc trời đẹp (vẫn giữ AUTO)
+  bool                     _auto_override_rain;  // Tạm bỏ qua đợt mưa hiện tại nếu người dùng chủ động mở sào khi đang AUTO
+  bool                     _auto_override_hum;   // Tạm bỏ qua đợt ẩm cao hiện tại nếu người dùng chủ động mở sào khi đang AUTO
+  bool                     _auto_override_dark;  // Tạm bỏ qua trạng thái tối hiện tại nếu người dùng chủ động mở sào khi đang AUTO
+
+  void clearManualAutoOverrides() {
+    _manual_retract_hold = false;
+    _auto_override_rain  = false;
+    _auto_override_hum   = false;
+    _auto_override_dark  = false;
+  }
+
+  // Thời tiết không hợp lệ để mở sào khi đang bật AUTO (khớp cảnh báo trên Web)
+  bool isWeatherUnfavorableForExtend(const SensorSnapshot& s) const {
+    return (s.wet_percent >= WET_THRESHOLD_DRY_MAX_PCT) ||
+           (s.dht_valid && s.humidity_pct >= HUMIDITY_RETRACT_PCT) ||
+           s.is_dark ||
+           (!s.dht_valid);
+  }
 
   void applyHardware() {
     _state_dirty = true;
@@ -146,7 +165,11 @@ public:
       _event_seq(0),
       _on_alert(nullptr),
       _on_actuator_change(nullptr),
-      _state_dirty(false) {
+      _state_dirty(false),
+      _manual_retract_hold(false),
+      _auto_override_rain(false),
+      _auto_override_hum(false),
+      _auto_override_dark(false) {
     // Trạng thái khởi động an toàn: Auto, sào thu trong mái hiên, quạt tắt, đèn Auto
     _act.control_mode     = MODE_AUTO;
     _act.rod_state        = ROD_RETRACTED;
@@ -249,38 +272,55 @@ public:
     // 5. CHẾ ĐỘ AUTO – TRÌNH TỰ XỬ LÝ THEO BẢNG 3.1 (Mục 3.3 - W03, W05)
     // ========================================================================
 
+    // Xóa cờ tạm bỏ qua điều kiện xấu khi điều kiện đó đã thực sự chấm dứt
+    if (s.wet_percent < WET_THRESHOLD_DRY_MAX_PCT) {
+      _auto_override_rain = false;
+    }
+    if (s.dht_valid && s.humidity_pct < HUMIDITY_DRY_MAX_PCT) {
+      _auto_override_hum = false;
+    }
+    if (!s.is_dark) {
+      _auto_override_dark = false;
+    }
+
+    bool any_bad_weather = false;
+
     // 5.1. Ưu tiên cao nhất: Phát hiện ướt (wet_percent >= 30%) hoặc Ướt nhiều (>= 50%)
     if (s.wet_percent >= WET_THRESHOLD_RETRACT_PCT) {
-      resetDryConfirmTimer();
-      if (_act.rod_state == ROD_EXTENDED) {
+      any_bad_weather = true;
+      if (_act.rod_state == ROD_EXTENDED && !_auto_override_rain) {
         // Đang phơi mà gặp mưa -> Thu sào, đóng phiên và phát sự kiện cảnh báo 1 lần
         retractRodInternal(now_ms, now_epoch, time_synced, REASON_RAIN, s);
         if (!_auto_rain_alert_latched) {
           _auto_rain_alert_latched = true;
           emitAlert(EVT_AUTO_RAIN_RETRACT, now_ms, now_epoch, time_synced, s);
         }
+        return;
       }
-      // Nếu đã thu (hoặc ướt nhiều >= 50%), giữ sào trong mái che và KHÔNG phát lặp cảnh báo
-      return;
     }
 
-    // 5.2. Độ ẩm cao (humidity >= 85%)
+    // 5.2. Độ ẩm cao (humidity >= HUMIDITY_RETRACT_PCT, hiện 60%)
     if (s.dht_valid && s.humidity_pct >= HUMIDITY_RETRACT_PCT) {
-      resetDryConfirmTimer();
-      if (_act.rod_state == ROD_EXTENDED) {
+      any_bad_weather = true;
+      if (_act.rod_state == ROD_EXTENDED && !_auto_override_hum) {
         retractRodInternal(now_ms, now_epoch, time_synced, REASON_HIGH_HUMIDITY, s);
         emitAlert(EVT_AUTO_HUMIDITY_RETRACT, now_ms, now_epoch, time_synced, s);
+        return;
       }
-      return;
     }
 
     // 5.3. Trời tối (is_dark == true)
     if (s.is_dark) {
-      resetDryConfirmTimer();
-      if (_act.rod_state == ROD_EXTENDED) {
+      any_bad_weather = true;
+      if (_act.rod_state == ROD_EXTENDED && !_auto_override_dark) {
         retractRodInternal(now_ms, now_epoch, time_synced, REASON_DARK, s);
         emitAlert(EVT_AUTO_DARK_RETRACT, now_ms, now_epoch, time_synced, s);
+        return;
       }
+    }
+
+    if (any_bad_weather) {
+      resetDryConfirmTimer();
       return;
     }
 
@@ -289,7 +329,7 @@ public:
     //  (a) Dữ liệu DHT11 hợp lệ (Mục 3.3: "Khi dữ liệu cần cho mở tự động không hợp lệ, hệ thống chưa cho mở lại")
     //  (b) Mức ướt dưới 15% (wet_percent < 15)
     //  (c) Trời sáng (!is_dark)
-    //  (d) Độ ẩm dưới 82% (humidity_pct < 82.0)
+    //  (d) Độ ẩm dưới HUMIDITY_DRY_MAX_PCT (hiện < 58%)
     bool all_dry_conditions_met = s.dht_valid &&
                                   (s.wet_percent < WET_THRESHOLD_DRY_MAX_PCT) &&
                                   (!s.is_dark) &&
@@ -305,8 +345,9 @@ public:
     // Khi đã khô hoàn toàn (< 15%), xóa chốt cảnh báo mưa để sẵn sàng cho đợt mưa sau
     _auto_rain_alert_latched = false;
 
-    // Nếu sào đang thu trong mái che (ROD_RETRACTED), đếm thời gian xác nhận khô liên tục
-    if (_act.rod_state == ROD_RETRACTED) {
+    // Nếu sào đang thu trong mái che (ROD_RETRACTED) và người dùng không chủ động thu lúc trời đẹp,
+    // đếm thời gian xác nhận khô liên tục để tự mở lại
+    if (_act.rod_state == ROD_RETRACTED && !_manual_retract_hold) {
       if (!_dry_confirm_active) {
         _dry_confirm_active      = true;
         _dry_confirm_start_ms    = now_ms;
@@ -330,38 +371,43 @@ public:
   // CÁC THAO TÁC ĐIỀU KHIỂN TỪ NÚT NHẤN VẬT LÝ & WEBSITE (F05, F06, F10, F12, F13, F18)
   // ==========================================================================
 
-  // Thao tác đưa sào ra trực tiếp (từ nút nhấn hoặc web) -> Tự động chuyển sang MANUAL (Mục 3.2)
+  // Thao tác đưa sào ra trực tiếp (từ nút nhấn vật lý hoặc web):
+  // KHÔNG BAO GIỜ tự tắt chế độ AUTO trong mọi trường hợp.
+  // Nếu người dùng chủ động mở sào lúc thời tiết đang xấu khi đang bật AUTO, tạm bỏ qua điều kiện xấu
+  // hiện hữu để sào không bị tự thu ngược lại ngay lập tức (nhưng vẫn giữ nguyên chế độ AUTO).
   bool commandExtendRod(uint32_t now_ms,
                         uint32_t now_epoch,
                         bool time_synced,
                         TransitionReason source_reason,
                         const SensorSnapshot& sensors) {
-    bool mode_changed = (_act.control_mode != MODE_MANUAL);
-    _act.control_mode = MODE_MANUAL;
+    _manual_retract_hold = false;
+    if (_act.control_mode == MODE_AUTO) {
+      _auto_override_rain = (sensors.wet_percent >= WET_THRESHOLD_RETRACT_PCT);
+      _auto_override_hum  = (sensors.dht_valid && sensors.humidity_pct >= HUMIDITY_RETRACT_PCT);
+      _auto_override_dark = sensors.is_dark;
+    }
     resetDryConfirmTimer();
 
-    bool rod_moved = extendRodInternal(now_ms, now_epoch, time_synced, source_reason, sensors);
-    if (mode_changed && !rod_moved) {
-      applyHardware();
-    }
-    return rod_moved || mode_changed;
+    return extendRodInternal(now_ms, now_epoch, time_synced, source_reason, sensors);
   }
 
-  // Thao tác thu sào trực tiếp (từ nút nhấn hoặc web) -> Tự động chuyển sang MANUAL (Mục 3.2)
+  // Thao tác thu sào trực tiếp (từ nút nhấn vật lý hoặc web):
+  // KHÔNG BAO GIỜ tự tắt chế độ AUTO. Nếu đang ở AUTO và thời tiết đang đẹp, giữ trạng thái thu trong mái che
+  // (không để vòng lặp AUTO tự mở lại sau thời gian chờ khô) cho đến khi người dùng mở lại hoặc bật lại AUTO.
   bool commandRetractRod(uint32_t now_ms,
                          uint32_t now_epoch,
                          bool time_synced,
                          TransitionReason source_reason,
                          const SensorSnapshot& sensors) {
-    bool mode_changed = (_act.control_mode != MODE_MANUAL);
-    _act.control_mode = MODE_MANUAL;
+    _auto_override_rain = false;
+    _auto_override_hum  = false;
+    _auto_override_dark = false;
+    if (_act.control_mode == MODE_AUTO) {
+      _manual_retract_hold = !isWeatherUnfavorableForExtend(sensors);
+    }
     resetDryConfirmTimer();
 
-    bool rod_moved = retractRodInternal(now_ms, now_epoch, time_synced, source_reason, sensors);
-    if (mode_changed && !rod_moved) {
-      applyHardware();
-    }
-    return rod_moved || mode_changed;
+    return retractRodInternal(now_ms, now_epoch, time_synced, source_reason, sensors);
   }
 
   // Chuyển chế độ Auto / Manual rõ ràng từ Website (F06 - Mục 3.2)
@@ -373,12 +419,16 @@ public:
                              AeroDrySensors& sensorModule) {
     const bool mode_changed = (_act.control_mode != new_mode);
     const bool light_needs_auto = (new_mode == MODE_AUTO && _act.light_mode != MODE_AUTO);
-    if (!mode_changed && !light_needs_auto) return;
+    const bool hold_cleared = (new_mode == MODE_AUTO && (_manual_retract_hold || _auto_override_rain || _auto_override_hum || _auto_override_dark));
+    if (!mode_changed && !light_needs_auto && !hold_cleared) return;
 
+    clearManualAutoOverrides();
     _act.control_mode = new_mode;
     if (new_mode == MODE_AUTO) {
       _act.light_mode = MODE_AUTO;
       _act.light_on = sensorModule.getSnapshot().is_dark;
+    } else {
+      _act.light_mode = MODE_MANUAL;
     }
     resetDryConfirmTimer();
     applyHardware();

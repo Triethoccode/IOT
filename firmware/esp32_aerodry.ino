@@ -37,7 +37,9 @@ ButtonDebounce g_buttons[] = {{PIN_BTN_EXTEND,HIGH,HIGH,0}, {PIN_BTN_RETRACT,HIG
 QueueHandle_t g_events, g_acks, g_telemetry, g_state, g_commands;
 std::atomic<bool> g_portal_requested{false};
 std::atomic<bool> g_publish_state_requested{false};
-uint32_t g_last_lcd_ms = 0, g_last_telemetry_ms = 0;
+uint32_t g_last_lcd_ms = 0, g_last_telemetry_ms = 0, g_last_servo_step_ms = 0;
+int g_servo_current_deg = SERVO_ANGLE_RETRACTED;
+int g_servo_target_deg = SERVO_ANGLE_RETRACTED;
 uint8_t g_lcd_page = 1;
 CommandReplayGuard g_replay_guard;
 // Main-task scratch buffers avoid nested 3 KB stack allocations on loopTask.
@@ -59,21 +61,18 @@ void queuePacket(QueueHandle_t queue, const char* topic, const char* json, bool 
 }
 
 void onHardwareActuatorChange(const ActuatorStatus& act) {
-  // Update relay BEFORE servo motion (fan must be off before extending).
+  // Update relay & LED immediately BEFORE servo motion; servo steps smoothly non-blocking in loop()
+  // so ACK is enqueued in <1ms instead of stalling 1.35s in delay(15).
   digitalWrite(PIN_RELAY_FAN, act.fan_on ? RELAY_ACTIVE_LEVEL : RELAY_INACTIVE_LEVEL);
   digitalWrite(PIN_LED_LIGHT, act.light_on ? HIGH : LOW);
-  static int current_deg = SERVO_ANGLE_RETRACTED;
-  const int target_deg = act.servo_target_deg;
-  if (current_deg == target_deg) {
-    g_servo.write(target_deg);
-    return;
-  }
-  const int step = (target_deg > current_deg) ? 1 : -1;
-  while (current_deg != target_deg) {
-    current_deg += step;
-    g_servo.write(current_deg);
-    delay(15);
-  }
+  g_servo_target_deg = act.servo_target_deg;
+}
+void stepServoSmooth(uint32_t now) {
+  if (g_servo_current_deg == g_servo_target_deg) return;
+  if ((uint32_t)(now - g_last_servo_step_ms) < 15UL) return;
+  g_last_servo_step_ms = now;
+  g_servo_current_deg += (g_servo_target_deg > g_servo_current_deg) ? 1 : -1;
+  g_servo.write(g_servo_current_deg);
 }
 void onSessionEventGenerated(const SessionRecord& record) {
   g_contract.buildSessionJson(record, g_json, sizeof(g_json));
@@ -166,12 +165,20 @@ void networkTask(void*) {
   manager.autoConnect("AeroDry_Config_AP");
   configTime(0,0,"pool.ntp.org","time.nist.gov");
   g_mqtt.setServer(MQTT_BROKER_DEFAULT,MQTT_PORT_DEFAULT); g_mqtt.setBufferSize(4096);
-  g_mqtt.setSocketTimeout(2); g_mqtt.setKeepAlive(15); g_mqtt.setCallback(onMqttMessageReceived);
+  g_mqtt.setSocketTimeout(2); g_mqtt.setKeepAlive(60); g_mqtt.setCallback(onMqttMessageReceived);
   uint32_t last_retry=millis()-5000UL, last_wifi_retry=millis(), last_heartbeat=0;
   for (;;) {
     manager.process();
     if (g_portal_requested.exchange(false)) {
-      if (!manager.getConfigPortalActive()) manager.startConfigPortal("AeroDry_Config_AP");
+      if (!manager.getConfigPortalActive()) {
+        if (g_mqtt.connected()) g_mqtt.disconnect();
+        WiFi.disconnect(false, false);
+        manager.startConfigPortal("AeroDry_Config_AP");
+      }
+    }
+    if (manager.getConfigPortalActive()) {
+      vTaskDelay(pdMS_TO_TICKS(10));
+      continue;
     }
     const uint32_t now=millis();
     if (WiFi.status()!=WL_CONNECTED) {
@@ -194,7 +201,7 @@ void networkTask(void*) {
       if ((uint32_t)(now-last_heartbeat)>=HEARTBEAT_INTERVAL_MS) { publishHeartbeat(); last_heartbeat=now; }
       flushQueue(g_acks,true); flushQueue(g_events,false); flushQueue(g_state,true); flushQueue(g_telemetry,true);
     }
-    vTaskDelay(pdMS_TO_TICKS(10));
+    vTaskDelay(pdMS_TO_TICKS(5));
   }
 }
 
@@ -318,10 +325,11 @@ void setup() {
 }
 void loop() {
   const uint32_t now=millis(); bool synced; const uint32_t epoch=getCurrentEpoch(synced);
+  stepServoSmooth(now);
   g_sensors.update(now); pollPhysicalButtons(now,epoch,synced);
   RxPacket command;
   if (xQueueReceive(g_commands,&command,0)==pdTRUE) processCommand(command,now,epoch,synced);
-  g_fsm.evaluate(now,epoch,synced,g_sensors); updateLocalLcd(now);
+  g_fsm.evaluate(now,epoch,synced,g_sensors); stepServoSmooth(millis()); updateLocalLcd(now);
   if (Serial.available()) { const char c=Serial.read(); if (c=='P'||c=='p') g_portal_requested=true; }
   const bool state_dirty=g_fsm.consumeStateDirty();
   const bool republish=g_publish_state_requested.exchange(false);

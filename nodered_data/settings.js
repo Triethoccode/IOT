@@ -20,6 +20,17 @@
  *
  **/
 
+// Ưu tiên IPv4 và tắt Happy Eyeballs timeout ngắn (500ms mặc định ở Node 20+)
+// để không bị đứt kết nối MQTT tới broker.hivemq.com khi mạng Wi-Fi/4G có độ trễ >500ms hoặc không thông IPv6
+const _dns = require('dns');
+const _net = require('net');
+if (typeof _dns.setDefaultResultOrder === 'function') {
+    _dns.setDefaultResultOrder('ipv4first');
+}
+if (typeof _net.setDefaultAutoSelectFamily === 'function') {
+    _net.setDefaultAutoSelectFamily(false);
+}
+
 // Nạp tự động file .env từ thư mục gốc dự án (nếu tồn tại)
 const _fs = require('fs');
 const _path = require('path');

@@ -316,7 +316,8 @@ public:
       case EVT_AUTO_HUMIDITY_RETRACT:
         title_vi = "Thu sào tự động do độ ẩm cao";
         snprintf(msg_vi, sizeof(msg_vi),
-                 "Độ ẩm đạt %s%% (>= 85%%). Hệ thống đã tự động thu sào vào mái che.", hum_str);
+                 "Độ ẩm đạt %s%% (>= %u%%). Hệ thống đã tự động thu sào vào mái che.",
+                 hum_str, (unsigned int)HUMIDITY_RETRACT_PCT);
         break;
       case EVT_AUTO_DARK_RETRACT:
         title_vi = "Thu sào tự động do trời tối";

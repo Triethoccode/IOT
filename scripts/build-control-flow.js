@@ -36,7 +36,7 @@ nodes = nodes.filter(n => n.id !== 'mqtt_out_dryer');
 const broker = find('mqtt_broker_hivemq');
 broker.name = 'AeroDry broker (configure credentials in editor)';
 broker.broker = '${AERODRY_MQTT_HOST}'; broker.port = '${AERODRY_MQTT_PORT}';
-broker.keepalive = '15';
+broker.keepalive = '60';
 const telemetry = find('fn_process_telemetry');
 if (!telemetry.func.includes('IGNORE_SIMULATION_AT_REAL_INPUT')) {
   telemetry.func = telemetry.func.replace('const data = typeof msg.payload === "string" ? JSON.parse(msg.payload) : msg.payload;',

@@ -35,16 +35,32 @@ int main() {
   assert(fsm.getActuators().rod_state==ROD_RETRACTED && !fsm.getActuators().fan_on);
   assert(fsm.commandSetFan(true));
   fsm.commandExtendRod(1000,1800000001,true,REASON_MANUAL_BTN,sensors.getSnapshot());
-  assert(!fsm.getActuators().fan_on && fsm.getActuators().control_mode==MODE_MANUAL);
+  // AUTO mode is NEVER turned off by physical buttons or web extend/retract commands
+  assert(!fsm.getActuators().fan_on && fsm.getActuators().control_mode==MODE_AUTO);
   assert(!fsm.commandSetFan(true));
   assert(!fsm.commandExtendRod(1100,1800000001,true,REASON_MANUAL_WEB,sensors.getSnapshot()));
   fsm.commandSetLight(MODE_MANUAL,true,sensors.getSnapshot());
   fsm.evaluate(2000,1800000002,true,sensors);
+  // Stays EXTENDED (override active) and stays AUTO
+  assert(fsm.getActuators().rod_state==ROD_EXTENDED && fsm.getActuators().control_mode==MODE_AUTO);
   assert(fsm.getActuators().light_on && fsm.getActuators().light_mode==MODE_MANUAL);
   fsm.commandResetCounter(5000,1800000005,true,sensors.getSnapshot());
   assert(tracker.getTotalDryingSec(5000)==0 && tracker.isSessionOpen());
   fsm.commandRetractRod(6000,1800000006,true,REASON_MANUAL_BTN,sensors.getSnapshot());
-  assert(tracker.getTotalDryingSec(6000)==1);
+  assert(tracker.getTotalDryingSec(6000)==1 && fsm.getActuators().control_mode==MODE_AUTO);
+  // Verify AUTO mode stays ON for valid weather extend & retract, and unfavorable weather extend
+  SensorSnapshot goodWeather = sensors.getSnapshot();
+  goodWeather.dht_valid = true; goodWeather.temperature_c = 30.0f; goodWeather.humidity_pct = 55.0f;
+  goodWeather.wet_percent = 0; goodWeather.is_dark = false; goodWeather.light_percent = 80;
+  fsm.commandSetControlMode(MODE_AUTO, 7000, 1800000007, true, sensors);
+  assert(fsm.getActuators().control_mode == MODE_AUTO);
+  fsm.commandExtendRod(7500, 1800000007, true, REASON_MANUAL_WEB, goodWeather);
+  assert(fsm.getActuators().rod_state == ROD_EXTENDED && fsm.getActuators().control_mode == MODE_AUTO);
+  fsm.commandRetractRod(8000, 1800000008, true, REASON_MANUAL_WEB, goodWeather);
+  assert(fsm.getActuators().rod_state == ROD_RETRACTED && fsm.getActuators().control_mode == MODE_AUTO);
+  fsm.commandExtendRod(8500, 1800000008, true, REASON_MANUAL_WEB, sensors.getSnapshot());
+  assert(fsm.getActuators().rod_state == ROD_EXTENDED && fsm.getActuators().control_mode == MODE_AUTO);
+  fsm.commandRetractRod(9000, 1800000009, true, REASON_MANUAL_BTN, sensors.getSnapshot());
   char line1[17],line2[17];
   auto snapshot=sensors.getSnapshot();
   snapshot.temperature_c=-10; snapshot.humidity_pct=100; snapshot.wet_percent=100;

@@ -8,7 +8,7 @@
   if (root && root.parentElement !== document.body) document.body.appendChild(root);
   const el = id => document.getElementById(id);
   const text = (id, value) => { if (el(id)) el(id).textContent = value; };
-  let toastTimer, lastConnectionAt = 0, otpCountdownTimer = null, fanTimerSeconds = 0, pendingConfirmAction = null;
+  let toastTimer, lastConnectionAt = 0, lastAckAt = 0, otpCountdownTimer = null, fanTimerSeconds = 0, pendingConfirmAction = null;
 
   const AUTH_MESSAGES = {
     'OK': 'Đăng nhập thành công!',
@@ -342,7 +342,7 @@
               enqueueHardwareCommand('SET_ROD', { target: 'RETRACTED' });
               enqueueHardwareCommand('SET_LIGHT', { mode: 'MANUAL', state: 'ON' });
             }
-          } else if (state.weather_type === 'NANG_RAO' || (state.humidity != null && state.humidity < 70 && !state.rain_percent)) {
+          } else if (state.weather_type === 'NANG_RAO' || (state.humidity != null && state.humidity < 58 && !state.rain_percent)) {
             state.fan_active = false;
             state.rack_state = 1;
             state.light_active = false;
@@ -416,7 +416,7 @@
       reasons.push('Cảm biến mưa đang báo ướt (' + rain + '%)');
     }
 
-    if ((hum != null && hum >= 85) || wt === 'DO_AM_CAO') {
+    if ((hum != null && hum >= 60) || wt === 'DO_AM_CAO') {
       reasons.push('Độ ẩm không khí cao' + (hum != null ? ' (' + hum + '%)' : ''));
     }
 
@@ -495,12 +495,11 @@
     if (target === 'EXTENDED' && fanWasActive) {
       fanTimerSeconds = 0;
       if (el('ad-fan-timer-banner')) el('ad-fan-timer-banner').style.display = 'none';
-      if (state.simulation) state.fan_active = false;
-      command('SET_FAN', { state: 'OFF' });
-      if (!state.simulation) {
-        enqueueHardwareCommand('SET_ROD', { target });
-        return;
+      if (state.simulation) {
+        state.fan_active = false;
+        command('SET_FAN', { state: 'OFF' });
       }
+      // Trên mạch thật, lệnh SET_ROD(EXTENDED) đã tự động tắt quạt trước khi kéo Servo trong 1 gói lệnh duy nhất
     }
     command('SET_ROD', { target });
   }
@@ -535,7 +534,7 @@
           message: 'Thời tiết hiện tại không phù hợp để phơi đồ ngoài trời. Bạn có chắc chắn muốn đẩy sào ra phơi không?',
           reasons,
           note: state.control_mode === 'AUTO'
-            ? 'Lưu ý: Hệ thống đang ở chế độ Tự động — thao tác này sẽ ghi đè điều khiển tự động.'
+            ? 'Lưu ý: Chế độ Tự động vẫn được giữ nguyên (tạm bỏ qua điều kiện thời tiết hiện tại theo xác nhận của bạn).'
             : 'Lưu ý: Quần áo có thể bị ướt hoặc ẩm mốc trong điều kiện thời tiết này.',
           confirmLabel: 'Vẫn đẩy sào ra',
           onConfirm: () => executeRackMove('EXTEND')
@@ -563,14 +562,8 @@
   window.adSetLightAuto = () => command('SET_LIGHT', { mode: 'AUTO' });
   window.adToggleAutoMode = () => {
     const nextMode = state.control_mode === 'AUTO' ? 'MANUAL' : 'AUTO';
+    // Firmware tự đồng bộ luôn light_mode (AUTO/MANUAL) trong 1 lệnh SET_MODE duy nhất
     command('SET_MODE', { mode: nextMode });
-    if (!state.simulation && state.authenticated && state.online) {
-      if (nextMode === 'AUTO') {
-        enqueueHardwareCommand('SET_LIGHT', { mode: 'AUTO' });
-      } else {
-        enqueueHardwareCommand('SET_LIGHT', { mode: 'MANUAL', state: state.light_active ? 'ON' : 'OFF' });
-      }
-    }
   };
   window.adToggleFastDry = () => command('SET_DEMO_CONFIG', { demo_fast_dry: !state.demo_fast_dry });
   window.adToggleSimMode = () => send('simulation_mode', !state.simulation);
@@ -666,7 +659,7 @@
       send('simulation_mode', true);
     }
     const values = {
-      SUNNY: [33.5, 58, 0, 'NANG_RAO'],
+      SUNNY: [33.5, 52, 0, 'NANG_RAO'],
       HUMIDITY: [28.0, 88, 0, 'DO_AM_CAO'],
       SHOWER: [28.0, 88, 35, 'DO_AM_CAO'],
       HEAVY_RAIN: [26.0, 90, 82, 'MUA_RAO_LON']
@@ -820,7 +813,7 @@
 
     const isAuto = state.control_mode === 'AUTO';
     if (state.temperature == null) state.temperature = simDark ? 25.0 : 31.0;
-    if (state.humidity == null) state.humidity = simDark ? 76 : 60;
+    if (state.humidity == null) state.humidity = simDark ? 76 : 52;
     if (state.rain_percent == null) state.rain_percent = 0;
 
     if (simDark) {
@@ -839,7 +832,7 @@
         'info'
       );
     } else {
-      const isDry = (state.rain_percent || 0) < 15 && (state.humidity || 0) < 82;
+      const isDry = (state.rain_percent || 0) < 15 && (state.humidity || 0) < 58;
       state.weather_type = isDry ? 'NANG_RAO' : (state.weather_type === 'BAN_DEM' ? 'NANG_RAO' : state.weather_type);
       if (isAuto) {
         state.light_active = false;
@@ -1067,7 +1060,7 @@
     const sesCanvas = el('ad-chart-db-sessions');
     const sesEmpty = el('ad-chart-db-sessions-empty');
     if (sesCanvas && typeof sesCanvas.getContext === 'function') {
-      const recent = sessions.slice(0, 12).reverse();
+      const recent = sessions.slice(0, 7).reverse();
       if (sesEmpty) sesEmpty.style.display = recent.length > 0 ? 'none' : 'flex';
       if (recent.length === 0) {
         if (el('ad-chart-db-sessions-empty-text')) {
@@ -1075,8 +1068,24 @@
         }
         if (dbSessionsChart) { dbSessionsChart.destroy(); dbSessionsChart = null; }
       } else {
-        const labels = recent.map((s, idx) => s.batch_id ? `${s.batch_id}#${s.session_id || (idx + 1)}` : `Phiên ${idx + 1}`);
-        const mins = recent.map(s => Math.round((Number(s.duration_sec || 0) / 60) * 10) / 10);
+        const formatBatchNum = (bid) => {
+          if (typeof bid !== 'string') return null;
+          const m = bid.match(/_(\d+)$/);
+          return m ? Number(m[1]) : null;
+        };
+        const formatClockHm = (ms) => {
+          if (!ms) return '';
+          const d = new Date(ms);
+          return Number.isNaN(d.getTime()) ? '' : d.toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' });
+        };
+        const labels = recent.map((s, idx) => {
+          const bNum = formatBatchNum(s.batch_id);
+          const sNum = s.session_id || (idx + 1);
+          const base = bNum != null ? `Mẻ ${bNum}·P${sNum}` : `Phiên ${sNum}`;
+          const hm = formatClockHm(s.start_time_ms || s.end_time_ms);
+          return hm ? `${base} (${hm})` : base;
+        });
+        const mins = recent.map(s => Math.round((Number(s.duration_sec || 0) / 60) * 100) / 100);
         if (dbSessionsChart) dbSessionsChart.destroy();
         dbSessionsChart = new Chart(sesCanvas.getContext('2d'), {
           type: 'bar',
@@ -1101,17 +1110,37 @@
               tooltip: {
                 backgroundColor: colors.tooltipBg,
                 callbacks: {
+                  title: (items) => {
+                    const idx = items && items[0] ? items[0].dataIndex : -1;
+                    const s = recent[idx];
+                    if (!s) return '';
+                    const bNum = formatBatchNum(s.batch_id);
+                    const sNum = s.session_id || (idx + 1);
+                    const startHm = formatClockHm(s.start_time_ms);
+                    const endHm = formatClockHm(s.end_time_ms);
+                    const timeRange = startHm && endHm ? ` (${startHm} → ${endHm})` : (startHm ? ` (${startHm})` : '');
+                    return (bNum != null ? `Mẻ #${bNum} — Phiên phơi #${sNum}` : `Phiên phơi #${sNum}`) + timeRange;
+                  },
+                  label: (ctx) => {
+                    const s = recent[ctx.dataIndex];
+                    const sec = Number(s?.duration_sec || 0);
+                    const hms = s?.duration_hms || formatHms(sec);
+                    return `Thời lượng: ${hms} (${ctx.parsed.y} phút)`;
+                  },
                   afterLabel: (ctx) => {
                     const s = recent[ctx.dataIndex];
                     if (!s) return '';
+                    const lines = [];
                     const reason = s.retract_reason_vi || s.retract_reason || '';
-                    return reason ? 'Lý do: ' + reason : '';
+                    if (reason) lines.push('Lý do: ' + reason);
+                    if (s.batch_id) lines.push('Mã mẻ: ' + s.batch_id);
+                    return lines;
                   }
                 }
               }
             },
             scales: {
-              x: { ticks: { color: colors.text, font: { size: 10.5 } }, grid: { display: false } },
+              x: { ticks: { color: colors.text, font: { size: 10 }, minRotation: 30, maxRotation: 40, autoSkip: false }, grid: { display: false } },
               y: { beginAtZero: true, ticks: { maxTicksLimit: 8, color: colors.text, font: { size: 11 }, callback: v => v + 'p' }, grid: { color: colors.grid } }
             }
           }
@@ -2062,9 +2091,13 @@
     text('ad-fast-dry-label', state.demo_fast_dry ? 'Demo: chờ khô 10 giây' : 'Chuẩn: chờ khô 30 giây');
     for (const [id, on] of [['ad-sw-auto',state.control_mode==='AUTO'],['ad-sw-sim',state.simulation],['ad-sw-fan',state.fan_active],['ad-sw-light',state.light_active]]) el(id)?.classList.toggle('on',on);
     el('ad-fan-icon')?.classList.toggle('spin',state.fan_active);
-    const locked = !state.authenticated || (!state.online && !state.simulation) || (!state.simulation && state.pending);
+    const offlineLocked = !state.authenticated || (!state.online && !state.simulation);
+    const pendingLocked = !state.simulation && state.pending;
+    const locked = offlineLocked || pendingLocked;
     root.querySelectorAll('[data-device-control]').forEach(e => {
-      e.disabled = locked; e.setAttribute('aria-disabled',String(locked)); e.style.pointerEvents = locked ? 'none' : ''; e.style.opacity = locked ? '0.45' : '';
+      e.disabled = locked; e.setAttribute('aria-disabled',String(locked)); e.style.pointerEvents = locked ? 'none' : '';
+      e.style.opacity = offlineLocked ? '0.45' : pendingLocked ? '0.85' : '';
+      e.style.cursor = pendingLocked ? 'wait' : '';
     });
     if (state.fan_active && el('ad-humidity-dialog')) {
       el('ad-humidity-dialog').style.display = 'none';
@@ -2209,6 +2242,7 @@
       }
       text('ad-command-status', p.status === 'PENDING' ? 'Đang gửi — chờ phản hồi' : p.status === 'ACCEPTED' ? 'Thiết bị đã tiếp nhận lệnh' : p.status+': '+p.reason);
       if (p.status === 'ACCEPTED' && p.resulting_state && !state.simulation) {
+        lastAckAt = Date.now();
         const a = p.resulting_state;
         Object.assign(state, { rack_state: a.rod_state==='EXTENDED' ? 1 : 0, fan_active: a.fan_state==='ON',
           light_active: a.light_state==='ON', light_mode: a.light_mode, control_mode: a.control_mode,
@@ -2236,7 +2270,12 @@
       }
     } else if ('temperature' in p && Boolean(p.is_simulation) === state.simulation) {
       if (p.device_id && state.deviceId && p.device_id !== state.deviceId) return;
-      Object.assign(state,p);
+      if (!state.simulation && (state.pending || Date.now() - lastAckAt < 2500)) {
+        const { rack_state, fan_active, light_active, light_mode, control_mode, demo_fast_dry, ...sensorOnly } = p;
+        Object.assign(state, sensorOnly);
+      } else {
+        Object.assign(state, p);
+      }
     }
     render();
   });
