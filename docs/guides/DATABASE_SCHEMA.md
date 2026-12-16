@@ -1,199 +1,285 @@
 # Đặc Tả Cơ Sở Dữ Liệu Cloud Firestore — AeroDry IoT (SmartBreeze Pro)
 
 > **Nhóm 21 – Lớp 24C11 | Học phần: Vật lý cho Công nghệ Thông tin (PHY00007)**  
-> **Nguyên tắc thiết kế:** Database chỉ lưu **dữ liệu gốc tối thiểu** (`timestamp_ms`, `duration_sec`, mã trạng thái/nguyên nhân). Mọi trường phái sinh phục vụ hiển thị (chuỗi ngày giờ ISO, định dạng `HH:MM:SS`, nhãn mức ướt `DRY`/`WET`, mô tả tiếng Việt) được tính toán động tại tầng đọc (`backend/services/historyQueryService.js`).
+> **Project Firebase:** `aerodry-iot` (Cloud Firestore — 5 collection cốt lõi)
 
 ---
 
-## Tổng Quan 5 Collection Cốt Lõi
+## 1. Kiến Trúc Tách Tầng & Nguyên Tắc Thiết Kế
 
-| # | Collection | Document ID | Tần suất ghi | Mục đích chính |
-| :---: | :--- | :--- | :--- | :--- |
-| 1 | `users` | `{userId}` | Khi admin cấp phát / cập nhật | Quản lý tài khoản, phân quyền & định tuyến Email/PushSafer |
-| 2 | `devices` | `{deviceId}` | Cập nhật realtime / khi điều khiển | Lưu trạng thái mới nhất (Device Shadow) của giàn phơi |
-| 3 | `telemetry` | `SMP_{deviceId}_{timestamp_ms}` | Lọc chu kỳ **60 giây/mẫu** | Lưu chuỗi cảm biến 24h & phát hiện khoảng trống mất mạng (> 180s) |
-| 4 | `drying_sessions` | `{batchId}_S{nnn}` | Khi mở/thu sào hoặc reset mẻ | Nhật ký phiên phơi & tổng thời gian cộng dồn theo mẻ |
-| 5 | `events` | `{eventId}` | Khi có cảnh báo mưa/ẩm/lỗi | Lịch sử cảnh báo & kết quả gửi PushSafer/Email SMTP |
+Hệ thống tách rõ **tầng hiển thị thời gian thực (2.5 giây)** khỏi **tầng lưu trữ đám mây (Cloud Firestore)** để vừa mượt trên Web Dashboard, vừa tiết kiệm lượt ghi (Write Quota) và tránh nhân đôi dữ liệu:
 
-> **Lưu ý an toàn dữ liệu:** Toàn bộ dữ liệu từ **Chế độ Mô phỏng (`is_simulation: true`)** đều bị chặn trước tầng ghi Firestore (`firestoreService.js`), đảm bảo không lẫn vào dữ liệu lịch sử thật.
+| Tầng dữ liệu | Chu kỳ cập nhật | Lưu gì | Vai trò |
+| :--- | :--- | :--- | :--- |
+| **MQTT + RAM Shadow** (`ControlGateway.shadows`) | **Liên tục 2.5 giây** (giữ nguyên) | Đủ 4 cảm biến (`temperature`, `humidity`, `rain_percent`, `light_percent`, `is_dark`) + trạng thái chấp hành + bộ đếm phơi | Đẩy số đo realtime lên Web Dashboard và khôi phục tức thì khi người dùng F5 / đăng nhập |
+| **Cloud Firestore `devices`** | Khi có **ACK lệnh điều khiển thật**, khi trạng thái chấp hành/mẻ đổi (**dirty-check**), hoặc heartbeat **5 phút** | Chủ sở hữu, trạng thái, PushSafer Group ID, Wi-Fi, chấp hành, tiến độ mẻ (**không lặp `sensors`**) | Quản trị thiết bị (Admin Portal), định tuyến PushSafer, khôi phục trạng thái chấp hành khi restart server |
+| **Cloud Firestore `telemetry`** | **60 giây / mẫu** (giữ nguyên) | Đủ 4 cảm biến cốt lõi (`temperature_c`, `humidity_pct`, `wet_percent`, `light_percent`) + `rod_state` + `expire_at` (TTL 30 ngày) | Biểu đồ lịch sử 24h, phát hiện khoảng trống mất mạng (> 180s), xuất CSV |
+| **Cloud Firestore `drying_sessions`** | Khi đóng/mở phiên hoặc reset mẻ (duy nhất qua MQTT `/session`) | Mẻ đồ, số thứ tự phiên, mốc bắt đầu/kết thúc, thời lượng, nguyên nhân thu | Nhật ký phiên phơi & cộng dồn tổng thời gian mẻ |
+| **Cloud Firestore `events`** | Khi phát sinh cảnh báo mưa / ẩm cao / lỗi cảm biến | Mã sự kiện, thông điệp, ngữ cảnh sào & kết quả gửi PushSafer/Email | Nhật ký cảnh báo & kiểm toán gửi thông báo |
+
+### Nguyên tắc tối giản & an toàn dữ liệu
+1. **Không lưu trùng:** Bỏ `sensors` khỏi `devices`; bỏ `device_id`, `pushsafer_device_id`, `password_hash` khỏi `users`; bỏ `control_mode`, `total_drying_sec` khỏi `telemetry`.
+2. **Không lưu trường phái sinh:** Mọi chuỗi hiển thị (`*_iso`, `HH:MM:SS`, nhãn mức ướt `DRY`/`WET`, mô tả tiếng Việt) được tính động tại tầng đọc (`backend/services/historyQueryService.js`).
+3. **Cách ly tuyệt đối Simulation Mode:** Bản tin có `is_simulation: true` chỉ cập nhật RAM Shadow cục bộ (`persist: false`), không bao giờ ghi lên Firestore hay gửi PushSafer/Email thật.
+4. **Kiểm soát Write Quota:** Tổng lượt ghi Cloud ổn định khoảng **~1.730 writes/ngày/thiết bị** (~1.440 từ `telemetry` + ~288 từ heartbeat `devices`), an toàn tuyệt đối trong giới hạn **20.000 writes/ngày** của Firestore Free Tier.
+
+### Quan hệ giữa 5 Collection
+```mermaid
+erDiagram
+    users ||--o{ devices : "assigned_devices -> device_id"
+    devices ||--o{ telemetry : "device_id (60s/mau, TTL 30 ngay)"
+    devices ||--o{ drying_sessions : "device_id (MQTT /session)"
+    devices ||--o{ events : "device_id (Canh bao)"
+```
 
 ---
 
-## 1. Collection `users` — Hồ sơ người dùng & phân quyền
-- **Document ID:** `{userId}` (ví dụ: `tranminhtriet2406_gmail_com`)
-- **File ghi:** `backend/tab4_api/adminApi.js`, `backend/services/firestoreService.js` (`setUserProfile`)
+## 2. Chi Tiết 5 Collection, Giải Thích Trường & Ví Dụ
 
-| Trường | Kiểu | Ý nghĩa | Ví dụ |
-| :--- | :---: | :--- | :--- |
-| `email` | string | Email đăng nhập & nhận cảnh báo SMTP | `"tranminhtriet2406@gmail.com"` |
-| `full_name` | string | Họ tên hiển thị trên Web & Admin Portal | `"Trần Minh Triết"` |
-| `role` | string | Vai trò phân quyền (`admin` / `customer`) | `"customer"` |
-| `device_id` | string | Mã thiết bị chính gắn với tài khoản | `"esp32_01"` |
-| `assigned_devices` | array\<string\> | Danh sách tất cả thiết bị user được phép điều khiển | `["esp32_01"]` |
-| `pushsafer_device_id` | string | Mã thiết bị PushSafer trên điện thoại (tùy chọn) | `"56789"` |
-| `updated_at_ms` | number | Thời điểm cập nhật hồ sơ gần nhất (Unix ms) | `1797335819090` |
+### 2.1. Collection `users` — Hồ sơ người dùng & phân quyền
+- **Document ID:** `{userId}` (ví dụ: `minhtriet`, `binhphongta993_gmail_com`)
+- **Tần suất ghi:** Chỉ khi Admin tạo / cập nhật tài khoản qua Admin Portal hoặc script cấp phát.
+- **File ghi / đọc:** `backend/tab4_api/adminApi.js`, `scripts/provision-customer.js`, `backend/services/firestoreService.js` (`setUserProfile`, `getUserEmailsByDeviceId`, `getUserByDeviceId`).
+- **Lưu ý bảo mật:** Mật khẩu băm (`scrypt`) chỉ lưu cục bộ trong `nodered_data/control.local.json`, **không** lưu `password_hash` lên Cloud Firestore.
 
----
+| Trường | Kiểu | Bắt buộc | Ý nghĩa | Ví dụ |
+| :--- | :---: | :---: | :--- | :--- |
+| `email` | `string` | Có | Email đăng nhập (chuẩn hóa chữ thường) và là địa chỉ nhận Email cảnh báo SMTP | `"tranminhtriet2406@gmail.com"` |
+| `full_name` | `string` | Có | Họ tên hoặc vị trí lắp đặt hiển thị trên Web Dashboard & Admin Portal | `"Trần Minh Triết"` |
+| `role` | `string` | Có | Vai trò phân quyền: `owner` (chủ sở hữu chính), `admin` (quản trị viên), `customer` (khách hàng) | `"owner"` |
+| `assigned_devices` | `array<string>` | Có | Danh sách mã thiết bị user được phép điều khiển (phần tử đầu là thiết bị chính). Dùng với truy vấn `array-contains` để định tuyến Email cảnh báo cho nhiều thiết bị | `["esp32_01"]` |
+| `updated_at_ms` | `number` | Có | Mốc thời gian cập nhật hồ sơ gần nhất theo Unix timestamp (mili-giây) | `1796020594406` |
 
-## 2. Collection `devices` — Trạng thái mới nhất của thiết bị (Device Shadow)
-- **Document ID:** `{deviceId}` (ví dụ: `esp32_01`)
-- **File ghi:** `backend/services/firestoreService.js` (`handleTelemetry`, `saveDeviceActuators`), `backend/tab4_api/adminApi.js`
-
-| Trường | Kiểu | Ý nghĩa | Ví dụ |
-| :--- | :---: | :--- | :--- |
-| `owner_email` | string | Email chủ sở hữu thiết bị | `"tranminhtriet2406@gmail.com"` |
-| `status` | string | Trạng thái cấp phát/kết nối (`ONLINE` / `OFFLINE`) | `"ONLINE"` |
-| `pushsafer_device_id` | string | Mã nhận PushSafer gắn riêng cho thiết bị (tùy chọn) | `"56789"` |
-| `last_seen_ms` | number | Mốc nhận bản tin telemetry gần nhất (Unix ms) | `1797335819090` |
-| `updated_at_ms` | number | Mốc cập nhật shadow/cấp phát gần nhất (Unix ms) | `1797335819090` |
-| `wifi.rssi` | number | Cường độ sóng Wi-Fi của ESP32 (dBm) | `-55` |
-| `wifi.ip` | string | Địa chỉ IP nội bộ của ESP32 | `"192.168.1.108"` |
-| `sensors.dht_valid` | boolean | Cảm biến DHT11 có đọc hợp lệ không | `true` |
-| `sensors.temperature_c` | number \| null | Nhiệt độ hiện tại (°C), `null` nếu DHT11 lỗi | `31.5` |
-| `sensors.humidity_pct` | number \| null | Độ ẩm hiện tại (%), `null` nếu DHT11 lỗi | `64` |
-| `sensors.wet_percent` | number | Mức ướt cảm biến mưa (0–100%) | `5` |
-| `sensors.light_percent` | number | Cường độ ánh sáng LDR (0–100%) | `82` |
-| `sensors.is_dark` | boolean | Trạng thái trời tối (`true`) / trời sáng (`false`) | `false` |
-| `actuators.control_mode` | string | Chế độ điều khiển sào (`AUTO` / `MANUAL`) | `"AUTO"` |
-| `actuators.rod_state` | string | Vị trí sào phơi (`EXTENDED` / `RETRACTED`) | `"EXTENDED"` |
-| `actuators.fan_state` | string | Trạng thái quạt sấy (`ON` / `OFF`) | `"OFF"` |
-| `actuators.light_mode` | string | Chế độ điều khiển đèn (`AUTO` / `MANUAL`) | `"AUTO"` |
-| `actuators.light_state` | string | Trạng thái đèn mái hiên (`ON` / `OFF`) | `"OFF"` |
-| `drying.batch_id` | string \| null | Mã mẻ đồ đang phơi | `"BATCH_001"` |
-| `drying.total_drying_sec` | number | Tổng thời gian phơi tích lũy của mẻ hiện tại (giây) | `1200` |
-
-### Ví dụ Document `devices/esp32_01`
+#### Ví dụ Document `users/minhtriet`
 ```json
 {
-  "last_seen_ms": 1797335819090,
-  "wifi": { "rssi": -55, "ip": "192.168.1.108" },
-  "sensors": {
-    "dht_valid": true,
-    "temperature_c": 31.5,
-    "humidity_pct": 64,
-    "wet_percent": 5,
-    "light_percent": 82,
-    "is_dark": false
-  },
-  "actuators": {
-    "control_mode": "AUTO",
-    "rod_state": "EXTENDED",
-    "fan_state": "OFF",
-    "light_mode": "AUTO",
-    "light_state": "OFF"
-  },
-  "drying": {
-    "batch_id": "BATCH_001",
-    "total_drying_sec": 1200
-  }
+  "email": "tranminhtriet2406@gmail.com",
+  "full_name": "Trần Minh Triết",
+  "role": "owner",
+  "assigned_devices": [
+    "esp32_01"
+  ],
+  "updated_at_ms": 1796020594406
+}
+```
+
+#### Ví dụ Document `users/binhphongta993_gmail_com`
+```json
+{
+  "email": "binhphongta993@gmail.com",
+  "full_name": "Tạ Bỉnh Phong (Quận 11)",
+  "role": "customer",
+  "assigned_devices": [
+    "esp32_03"
+  ],
+  "updated_at_ms": 1796179011165
 }
 ```
 
 ---
 
-## 3. Collection `telemetry` — Lịch sử mẫu cảm biến (60s/mẫu)
-- **Document ID:** `SMP_{deviceId}_{timestamp_ms}` (ví dụ: `SMP_esp32_01_1797335819090`)
-- **Composite Index:** `(device_id ASC, timestamp_ms ASC)`
-- **File ghi:** `backend/services/firestoreService.js` (`handleTelemetry`)
+### 2.2. Collection `devices` — Cấu hình & Trạng thái Chấp hành (Device Shadow)
+- **Document ID:** `{deviceId}` (ví dụ: `esp32_01`, `esp32_02`, `esp32_03`, `esp32_04`)
+- **Tần suất ghi Cloud:**
+  - Ngay lập tức khi nhận **ACK lệnh điều khiển thật** (`ControlGateway.ack()` với `persist: true`).
+  - Khi Admin cấp phát / cập nhật chủ sở hữu hoặc mã PushSafer.
+  - Theo chu kỳ telemetry 60s **chỉ khi trạng thái chấp hành / mẻ / IP thay đổi** (hoặc RSSI lệch ≥ 10 dBm), tối đa 1 lần heartbeat mỗi **5 phút** (`deviceSyncIntervalMs = 300000`).
+- **File ghi / đọc:** `backend/services/firestoreService.js` (`handleTelemetry`, `saveDeviceActuators`, `getDevice`, `getAllDevices`), `backend/services/notificationService.js`, `backend/tab4_api/adminApi.js`, `nodered_data/settings.js`.
+- **Không lưu trùng:** Không chứa `sensors` (đã có ở RAM Shadow 2.5s và `telemetry` 60s). `pushsafer_device_id` chỉ lưu duy nhất tại đây.
 
-| Trường | Kiểu | Ý nghĩa | Ví dụ |
-| :--- | :---: | :--- | :--- |
-| `device_id` | string | Mã thiết bị phát mẫu đo | `"esp32_01"` |
-| `timestamp_ms` | number | Mốc thời gian lấy mẫu (Unix ms) | `1797335819090` |
-| `dht_valid` | boolean | Cờ hợp lệ DHT11 (`false` $\rightarrow$ nhiệt/ẩm giữ `null`, không bịa số) | `true` |
-| `temperature_c` | number \| null | Nhiệt độ môi trường (°C) | `31.5` |
-| `humidity_pct` | number \| null | Độ ẩm không khí (%) | `64` |
-| `wet_percent` | number | Mức độ ướt / mưa (0–100%) | `5` |
-| `light_percent` | number | Mức độ ánh sáng (0–100%) | `82` |
-| `rod_state` | string | Trạng thái sào tại thời điểm đo (`EXTENDED` / `RETRACTED`) | `"EXTENDED"` |
-| `control_mode` | string | Chế độ vận hành (`AUTO` / `MANUAL`) | `"AUTO"` |
-| `total_drying_sec` | number | Tổng giây phơi cộng dồn tại thời điểm đo | `1200` |
+| Trường | Kiểu | Bắt buộc | Ý nghĩa | Ví dụ |
+| :--- | :---: | :---: | :--- | :--- |
+| `owner_email` | `string` | Có | Email chủ sở hữu thiết bị (liên kết logic tới `users.email`) | `"tranminhtriet2406@gmail.com"` |
+| `status` | `string` | Có | Trạng thái hoạt động/cấp phát của thiết bị: `ONLINE` hoặc `OFFLINE` | `"ONLINE"` |
+| `pushsafer_device_id` | `string` | Tùy chọn | Mã Group ID / Device ID trên PushSafer dùng để gửi đẩy cảnh báo riêng cho điện thoại chủ thiết bị và tạo mã QR Guest | `"gs6213"` |
+| `wifi` | `object` | Khi đã nối mạng | Thông tin kết nối Wi-Fi gần nhất của ESP32 | `{ "rssi": -53, "ip": "192.168.1.146" }` |
+| `wifi.rssi` | `number` | Trong `wifi` | Cường độ sóng Wi-Fi đo bằng dBm (càng gần `0` sóng càng mạnh, ví dụ `-53` là rất tốt) | `-53` |
+| `wifi.ip` | `string` | Trong `wifi` | Địa chỉ IP cục bộ (LAN) mà ESP32 đang sử dụng | `"192.168.1.146"` |
+| `actuators` | `object` | Khi đã vận hành | Trạng thái mới nhất của các cơ cấu chấp hành (dùng để khôi phục khi restart server) | *(xem chi tiết bên dưới)* |
+| `actuators.control_mode` | `string` | Trong `actuators` | Chế độ vận hành sào: `AUTO` (tự động theo cảm biến) hoặc `MANUAL` (điều khiển tay) | `"AUTO"` |
+| `actuators.rod_state` | `string` | Trong `actuators` | Vị trí hiện tại của thanh sào: `EXTENDED` (đang phơi ngoài trời 90°) hoặc `RETRACTED` (đã thu dưới mái hiên 0°) | `"RETRACTED"` |
+| `actuators.fan_state` | `string` | Trong `actuators` | Trạng thái quạt sấy đối lưu: `ON` hoặc `OFF` | `"OFF"` |
+| `actuators.light_mode` | `string` | Trong `actuators` | Chế độ điều khiển đèn mái hiên: `AUTO` (tự bật khi tối) hoặc `MANUAL` | `"AUTO"` |
+| `actuators.light_state` | `string` | Trong `actuators` | Trạng thái đèn mái hiên hiện tại: `ON` hoặc `OFF` | `"ON"` |
+| `drying` | `object` | Khi đã vận hành | Tiến độ phơi tích lũy của mẻ đồ hiện hành | `{ "batch_id": "BATCH_...", "total_drying_sec": 0 }` |
+| `drying.batch_id` | `string \| null` | Trong `drying` | Mã mẻ đồ đang phơi (sinh mới mỗi khi người dùng bấm Reset bộ đếm) | `"BATCH_1796803937_14"` |
+| `drying.total_drying_sec` | `number` | Trong `drying` | Tổng số giây đã phơi cộng dồn của mẻ hiện hành | `1200` |
+| `last_seen_ms` | `number` | Khi có telemetry | Mốc nhận bản tin telemetry thật gần nhất từ ESP32 (Unix ms) | `1796803994231` |
+| `updated_at_ms` | `number` | Có | Mốc cập nhật document gần nhất (ACK, cấp phát hoặc đồng bộ heartbeat, Unix ms) | `1797336365857` |
 
-### Ví dụ Document `telemetry/SMP_esp32_01_1797335819090`
+#### Ví dụ Document `devices/esp32_01` (thiết bị đang vận hành thực tế)
+```json
+{
+  "owner_email": "tranminhtriet2406@gmail.com",
+  "status": "ONLINE",
+  "pushsafer_device_id": "gs6213",
+  "wifi": {
+    "rssi": -53,
+    "ip": "192.168.1.146"
+  },
+  "actuators": {
+    "control_mode": "AUTO",
+    "rod_state": "RETRACTED",
+    "fan_state": "OFF",
+    "light_mode": "AUTO",
+    "light_state": "ON"
+  },
+  "drying": {
+    "batch_id": "BATCH_1796803937_14",
+    "total_drying_sec": 0
+  },
+  "last_seen_ms": 1796803994231,
+  "updated_at_ms": 1797336365857
+}
+```
+
+#### Ví dụ Document `devices/esp32_02` (thiết bị mới cấp phát, chưa gửi telemetry)
+```json
+{
+  "owner_email": "tmtriet2406@clc.fitus.edu.vn",
+  "status": "ONLINE",
+  "updated_at_ms": 1796022339977
+}
+```
+
+---
+
+### 2.3. Collection `telemetry` — Lịch sử chuỗi cảm biến (60 giây/mẫu + TTL)
+- **Document ID:** `SMP_{deviceId}_{timestamp_ms}` (ví dụ: `SMP_esp32_01_1796199763000`)
+- **Tần suất ghi:** **60 giây / mẫu** (`SENSOR_SAMPLE_SAVE_INTERVAL_MS=60000`), độc lập hoàn toàn với nhịp 2.5s đẩy ra Web.
+- **Chính sách tự dọn (TTL / Retention):** Mặc định giữ **30 ngày** (`TELEMETRY_RETENTION_DAYS=30`). Trường `expire_at` dùng cho **Firestore Native TTL Policy**, đồng thời backend tự chạy `cleanupExpiredTelemetry()` tối đa 1 lần / 6 giờ để xóa mẫu quá hạn.
+- **File ghi / đọc:** `backend/services/firestoreService.js` (`handleTelemetry`, `cleanupExpiredTelemetry`), `backend/services/historyQueryService.js` (`_querySensorSamples`).
+
+| Trường | Kiểu | Bắt buộc | Ý nghĩa | Ví dụ |
+| :--- | :---: | :---: | :--- | :--- |
+| `device_id` | `string` | Có | Mã thiết bị phát sinh mẫu đo | `"esp32_01"` |
+| `timestamp_ms` | `number` | Có | Mốc thời gian lấy mẫu (Unix ms; ưu tiên giờ NTP từ ESP32 nếu đã đồng bộ, ngược lại dùng giờ server). Dùng để sắp xếp chuỗi 24h và phát hiện khoảng trống mất mạng (> 180s) | `1796199763000` |
+| `dht_valid` | `boolean` | Có | Trạng thái hợp lệ của cảm biến DHT11/DHT22. Nếu `false`, hệ thống giữ `temperature_c = null` và `humidity_pct = null` (tuyệt đối không nội suy/bịa số) | `true` |
+| `temperature_c` | `number \| null` | Có | Nhiệt độ môi trường (°C); bằng `null` khi `dht_valid = false` | `31.5` |
+| `humidity_pct` | `number \| null` | Có | Độ ẩm tương đối của không khí (%); bằng `null` khi `dht_valid = false` | `64` |
+| `wet_percent` | `number` | Có | Mức độ ướt của cảm biến mưa (0–100%). Ngưỡng chuẩn: `<15%` khô, `15–29%` chuyển tiếp, `>=30%` mưa/ướt, `>=50%` ướt nhiều | `5` |
+| `light_percent` | `number` | Có | Cường độ ánh sáng đo từ quang trở LDR quy đổi về phần trăm (0–100%: giá trị càng cao trời càng sáng) | `82` |
+| `rod_state` | `string` | Có | Vị trí sào phơi tại thời điểm ghi mẫu: `EXTENDED` hoặc `RETRACTED` | `"EXTENDED"` |
+| `expire_at` | `Timestamp` | Có | Thời điểm hết hạn tự hủy dữ liệu (`timestamp_ms + 30 ngày`) phục vụ Firestore TTL Policy | `2027-01-01T08:22:43.000Z` |
+
+#### Ví dụ Document `telemetry/SMP_esp32_01_1796803900000` (cảm biến hoạt động bình thường)
 ```json
 {
   "device_id": "esp32_01",
-  "timestamp_ms": 1797335819090,
+  "timestamp_ms": 1796803900000,
   "dht_valid": true,
   "temperature_c": 31.5,
   "humidity_pct": 64,
   "wet_percent": 5,
   "light_percent": 82,
   "rod_state": "EXTENDED",
-  "control_mode": "AUTO",
-  "total_drying_sec": 1200
+  "expire_at": "2027-01-08T08:11:40.000Z"
 }
 ```
 
----
-
-## 4. Collection `drying_sessions` — Nhật ký phiên phơi & mẻ đồ
-- **Document ID:** `{batchId}_S{nnn}` (ví dụ: `BATCH_001_S001`)
-- **Composite Index:** `(device_id ASC, updated_at_ms DESC)`
-- **File ghi:** `backend/services/firestoreService.js` (`handleSessionPacket`)
-
-| Trường | Kiểu | Ý nghĩa | Ví dụ |
-| :--- | :---: | :--- | :--- |
-| `device_id` | string | Mã thiết bị | `"esp32_01"` |
-| `batch_id` | string | Mã mẻ đồ (1 mẻ có thể gồm nhiều phiên phơi) | `"BATCH_001"` |
-| `session_id` | number | Số thứ tự phiên phơi trong mẻ | `1` |
-| `status` | string | Trạng thái phiên (`OPEN` / `CLOSED` / `INTERRUPTED_POWER`) | `"CLOSED"` |
-| `start_time_ms` | number | Thời điểm bắt đầu đẩy sào ra phơi (Unix ms) | `1797334619000` |
-| `end_time_ms` | number \| null | Thời điểm thu sào kết thúc phiên (`null` nếu đang `OPEN`) | `1797335819000` |
-| `duration_sec` | number | Thời lượng phơi của riêng phiên này (giây) | `1200` |
-| `batch_total_drying_sec` | number | Tổng thời lượng cộng dồn của cả mẻ tính đến phiên này (giây) | `1200` |
-| `trigger_mode` | string | Chế độ kích hoạt đóng phiên (`AUTO` / `MANUAL`) | `"AUTO"` |
-| `retract_reason` | string | Mã nguyên nhân thu sào (`RAIN`, `HIGH_HUMIDITY`, `DARKNESS`, `MANUAL_WEB`, `MANUAL_BTN`, `NONE`) | `"RAIN"` |
-| `interrupted` | boolean | Phiên có bị gián đoạn bất thường (mất điện/mưa đột ngột) không | `false` |
-| `updated_at_ms` | number | Mốc cập nhật bản ghi gần nhất để sắp xếp/truy vấn 24h (Unix ms) | `1797335819090` |
-
-### Ví dụ Document `drying_sessions/BATCH_001_S001`
+#### Ví dụ Document `telemetry/SMP_esp32_01_1796199763000` (khi cảm biến DHT11 lỗi — giữ `null`)
 ```json
 {
   "device_id": "esp32_01",
-  "batch_id": "BATCH_001",
-  "session_id": 1,
-  "status": "CLOSED",
-  "start_time_ms": 1797334619000,
-  "end_time_ms": 1797335819000,
-  "duration_sec": 1200,
-  "batch_total_drying_sec": 1200,
-  "trigger_mode": "AUTO",
-  "retract_reason": "RAIN",
-  "interrupted": false,
-  "updated_at_ms": 1797335819090
+  "timestamp_ms": 1796199763000,
+  "dht_valid": false,
+  "temperature_c": null,
+  "humidity_pct": null,
+  "wet_percent": 100,
+  "light_percent": 92,
+  "rod_state": "RETRACTED",
+  "expire_at": "2027-01-01T08:22:43.000Z"
 }
 ```
 
 ---
 
-## 5. Collection `events` — Nhật ký sự kiện cảnh báo
-- **Document ID:** `{eventId}` (ví dụ: `EVT_esp32_01_1797335819090`)
-- **Composite Index:** `(device_id ASC, timestamp_ms DESC)`
-- **File ghi:** `backend/services/firestoreService.js` (`handleAlertEvent`)
+### 2.4. Collection `drying_sessions` — Nhật ký phiên phơi & mẻ đồ
+- **Document ID:** `{batchId}_S{nnn}` với `nnn` là số thứ tự phiên 3 chữ số (ví dụ: `BATCH_1796203901_2_S002`)
+- **Tần suất ghi:** Chỉ ghi khi firmware gửi bản tin MQTT `aerodry/g21/{deviceId}/session` (mở phiên `SESSION_OPENED`, đóng phiên `SESSION_CLOSED`, gián đoạn mất điện `SESSION_INTERRUPTED_POWER`). Không ghi trùng từ luồng telemetry 2.5s.
+- **File ghi / đọc:** `backend/tab1_uplink/processSession.js` → `backend/services/firestoreService.js` (`handleSessionPacket`), `backend/services/historyQueryService.js` (`_queryDryingSessions`).
 
-| Trường | Kiểu | Ý nghĩa | Ví dụ |
-| :--- | :---: | :--- | :--- |
-| `device_id` | string | Mã thiết bị phát sinh cảnh báo | `"esp32_01"` |
-| `timestamp_ms` | number | Thời điểm xảy ra sự kiện (Unix ms) | `1797335819090` |
-| `event_code` | string | Mã loại sự kiện (`AUTO_RAIN_RETRACT`, `MANUAL_RAIN_WARNING`, `HIGH_HUMIDITY_PROLONGED`, `DHT_SENSOR_ERROR`) | `"AUTO_RAIN_RETRACT"` |
-| `message_vi` | string | Nội dung mô tả cảnh báo ngắn | `"Phát hiện mưa! Đã tự động thu sào."` |
-| `batch_id` | string \| null | Mã mẻ đồ đang phơi lúc xảy ra sự kiện | `"BATCH_001"` |
-| `total_drying_sec` | number | Tổng giây đã phơi lúc xảy ra cảnh báo | `1200` |
-| `rod_state` | string | Vị trí sào sau khi xử lý sự kiện (`EXTENDED` / `RETRACTED`) | `"RETRACTED"` |
-| `notification_status.status` | string | Trạng thái gửi cảnh báo (`SENT` / `SKIPPED` / `NOT_REQUIRED`) | `"SENT"` |
-| `notification_status.push_ok` | boolean | Gửi thông báo đẩy PushSafer thành công hay không | `true` |
-| `notification_status.email_ok` | boolean | Gửi Email SMTP thành công hay không | `true` |
+| Trường | Kiểu | Bắt buộc | Ý nghĩa | Ví dụ |
+| :--- | :---: | :---: | :--- | :--- |
+| `device_id` | `string` | Có | Mã thiết bị thực hiện phiên phơi | `"esp32_01"` |
+| `batch_id` | `string` | Có | Mã mẻ quần áo (1 mẻ có thể gồm nhiều phiên phơi nối tiếp nhau cho đến khi bấm Reset) | `"BATCH_1796203901_2"` |
+| `session_id` | `number` | Có | Số thứ tự phiên phơi trong mẻ hiện tại (`1, 2, 3, ...`) | `2` |
+| `status` | `string` | Có | Trạng thái phiên: `OPEN` (đang phơi), `CLOSED` (đã thu sào đóng phiên), `INTERRUPTED_POWER` (gián đoạn do mất điện) | `"CLOSED"` |
+| `start_time_ms` | `number` | Có | Thời điểm đẩy sào ra bắt đầu phiên phơi (Unix ms) | `1796206985329` |
+| `end_time_ms` | `number \| null` | Có | Thời điểm thu sào kết thúc phiên (Unix ms); bằng `null` khi `status = "OPEN"` | `1796207186329` |
+| `duration_sec` | `number` | Có | Thời lượng phơi thực tế của riêng phiên này tính bằng giây | `201` |
+| `batch_total_drying_sec` | `number` | Có | Tổng thời gian phơi cộng dồn của cả mẻ đồ tính đến hết phiên này (giây) | `1739` |
+| `trigger_mode` | `string` | Có | Chế độ vận hành tại thời điểm đóng/mở phiên: `AUTO` hoặc `MANUAL` | `"AUTO"` |
+| `retract_reason` | `string` | Có | Mã nguyên nhân kết thúc phiên: `RAIN`, `HIGH_HUMIDITY`, `DARKNESS`, `MANUAL_WEB`, `MANUAL_BTN`, `BATCH_RESET`, `POWER_LOSS`, `NONE` | `"RAIN"` |
+| `interrupted` | `boolean` | Có | Cờ đánh dấu phiên bị gián đoạn bất thường (ví dụ mất điện đột ngột) | `false` |
+| `updated_at_ms` | `number` | Có | Mốc cập nhật bản ghi gần nhất để lọc và sắp xếp lịch sử 24h (Unix ms) | `1796207186329` |
 
-### Ví dụ Document `events/EVT_esp32_01_1797335819090`
+#### Ví dụ Document `drying_sessions/BATCH_1796203901_2_S002` (phiên đóng bình thường)
+```json
+{
+  "device_id": "esp32_01",
+  "batch_id": "BATCH_1796203901_2",
+  "session_id": 2,
+  "status": "CLOSED",
+  "start_time_ms": 1796206985329,
+  "end_time_ms": 1796207186329,
+  "duration_sec": 201,
+  "batch_total_drying_sec": 1739,
+  "trigger_mode": "AUTO",
+  "retract_reason": "RAIN",
+  "interrupted": false,
+  "updated_at_ms": 1796207186329
+}
+```
+
+#### Ví dụ Document `drying_sessions/BATCH_1796203901_2_S001` (phiên gián đoạn mất điện)
+```json
+{
+  "device_id": "esp32_01",
+  "batch_id": "BATCH_1796203901_2",
+  "session_id": 1,
+  "status": "INTERRUPTED_POWER",
+  "start_time_ms": 1796203901000,
+  "end_time_ms": 1796203912843,
+  "duration_sec": 0,
+  "batch_total_drying_sec": 0,
+  "trigger_mode": "AUTO",
+  "retract_reason": "POWER_LOSS",
+  "interrupted": true,
+  "updated_at_ms": 1796203912843
+}
+```
+
+---
+
+### 2.5. Collection `events` — Nhật ký sự kiện cảnh báo
+- **Document ID:** `{eventId}` (do ESP32 sinh hoặc theo mẫu `EVT_{deviceId}_{timestamp_ms}`)
+- **Tần suất ghi:** Chỉ khi phát sinh sự kiện cảnh báo thực (thu sào do mưa, cảnh báo mưa ở chế độ Manual, độ ẩm cao kéo dài, lỗi cảm biến DHT11).
+- **File ghi / đọc:** `backend/tab3_alerts/processEmergencyAlert.js` / `backend/services/mqttWorker.js` → `backend/services/firestoreService.js` (`handleAlertEvent`), `backend/services/historyQueryService.js` (`_queryEvents`).
+
+| Trường | Kiểu | Bắt buộc | Ý nghĩa | Ví dụ |
+| :--- | :---: | :---: | :--- | :--- |
+| `device_id` | `string` | Có | Mã thiết bị phát sinh sự kiện | `"esp32_01"` |
+| `timestamp_ms` | `number` | Có | Thời điểm xảy ra sự kiện (Unix ms) | `1796207193000` |
+| `event_code` | `string` | Có | Mã phân loại sự kiện: `AUTO_RAIN_RETRACT`, `MANUAL_RAIN_WARNING`, `HIGH_HUMIDITY_PROLONGED`, `SENSOR_DHT_ERROR` / `DHT_SENSOR_ERROR` | `"AUTO_RAIN_RETRACT"` |
+| `message_vi` | `string` | Có | Nội dung thông báo tiếng Việt hiển thị trực tiếp trên nhật ký và toast | `"Phát hiện mưa! Đã tự động thu sào."` |
+| `batch_id` | `string \| null` | Có | Mã mẻ đồ đang phơi tại thời điểm xảy ra sự kiện (`null` nếu chưa mở mẻ) | `"BATCH_1796203901_2"` |
+| `total_drying_sec` | `number` | Có | Tổng thời gian đã phơi của mẻ lúc xảy ra sự kiện (giây) | `1739` |
+| `rod_state` | `string` | Có | Vị trí sào phơi sau khi xử lý sự kiện (`EXTENDED` hoặc `RETRACTED`) | `"RETRACTED"` |
+| `notification_status` | `object` | Có | Kết quả gửi cảnh báo đa kênh (rút gọn) | `{ "status": "SENT", "push_ok": true, "email_ok": true }` |
+| `notification_status.status` | `string` | Trong `notification_status` | Trạng thái tổng quan: `SENT` (đã gửi), `SKIPPED` (bỏ qua do cooldown/chưa cấu hình), `NOT_REQUIRED` (chỉ ghi log, không gửi push/email) | `"SENT"` |
+| `notification_status.push_ok` | `boolean` | Khi `status != NOT_REQUIRED` | Kết quả gửi thông báo đẩy qua PushSafer (`true` = thành công) | `true` |
+| `notification_status.email_ok` | `boolean` | Khi `status != NOT_REQUIRED` | Kết quả gửi Email cảnh báo qua SMTP (`true` = thành công) | `true` |
+
+#### Ví dụ Document `events/EVT_esp32_01_1797335819090` (cảnh báo mưa có gửi PushSafer + Email)
 ```json
 {
   "device_id": "esp32_01",
   "timestamp_ms": 1797335819090,
   "event_code": "AUTO_RAIN_RETRACT",
   "message_vi": "Phát hiện mưa! Đã tự động thu sào.",
-  "batch_id": "BATCH_001",
-  "total_drying_sec": 1200,
+  "batch_id": "BATCH_1796203901_2",
+  "total_drying_sec": 1739,
   "rod_state": "RETRACTED",
   "notification_status": {
     "status": "SENT",
@@ -203,23 +289,61 @@
 }
 ```
 
+#### Ví dụ Document `events/EVT_esp32_01_11170_2` (sự kiện chỉ ghi log, không gửi thông báo)
+```json
+{
+  "device_id": "esp32_01",
+  "timestamp_ms": 1796207193000,
+  "event_code": "SENSOR_DHT_ERROR",
+  "message_vi": "Không đọc được dữ liệu hợp lệ từ DHT11. Hệ thống tạm khóa mở sào tự động để đảm bảo an toàn.",
+  "batch_id": "BATCH_1796203901_2",
+  "total_drying_sec": 1739,
+  "rod_state": "RETRACTED",
+  "notification_status": {
+    "status": "NOT_REQUIRED"
+  }
+}
+```
+
 ---
 
-## 6. Composite Indexes (`nodered_data/firestore.indexes.json`)
+## 3. Các Trường Phái Sinh Tính Động Lúc Đọc (`historyQueryService.js`)
 
-| Collection | Trường sắp xếp / lọc | Phục vụ truy vấn |
+Thay vì lưu dư trong Firestore, API `GET /api/history/24h` tự động tính toán và bổ sung các trường hiển thị sau khi đọc dữ liệu:
+
+| Trường phái sinh | Nguồn tính toán | Ý nghĩa |
 | :--- | :--- | :--- |
-| `telemetry` | `device_id` (ASC), `timestamp_ms` (ASC) | Biểu đồ 24h & phát hiện khoảng trống mất mạng |
-| `drying_sessions` | `device_id` (ASC), `updated_at_ms` (DESC) | Nhật ký phiên phơi mới nhất trong 24h |
-| `events` | `device_id` (ASC), `timestamp_ms` (DESC) | Nhật ký cảnh báo mới nhất trong 24h |
+| `iso_time`, `start_time_iso`, `end_time_iso`, `created_at_iso` | `new Date(*_ms).toISOString()` | Chuỗi thời gian chuẩn ISO-8601 cho biểu đồ và xuất CSV |
+| `duration_hms`, `batch_total_hms`, `formatted_time` | `formatDurationHMS(*_sec)` | Chuỗi thời lượng dạng `HH:MM:SS` (ví dụ `00:28:59`) |
+| `wet_label` | `deriveWetLabel(wet_percent)` | Phân mức ướt: `DRY` (<15), `TRANSITION` (15–29), `WET` (30–49), `HEAVY_WET` (≥50) |
+| `retract_reason_vi`, `title_vi` | Bảng ánh xạ từ `retract_reason` / `event_code` | Tiêu đề và nguyên nhân thu sào bằng tiếng Việt |
+| `drying_summary.active_batch` | Suy ra từ `memoryStore.batches` hoặc phiên mới nhất trong `drying_sessions` | Thông tin mẻ đang hoạt động (không cần collection `batches` trên Cloud) |
+| `sample_id`, `doc_id`, `event_id` | Lấy trực tiếp từ Firestore Document ID (`doc.id`) | Mã định danh bản ghi trả về cho giao diện |
 
 ---
 
-## 7. Các trường phái sinh được tính toán lúc đọc (`historyQueryService.js`)
+## 4. Chỉ Mục (Indexes), Chính Sách TTL & Công Cụ Bảo Trì
 
-Thay vì lưu dư trong Firestore, tầng đọc tự tính khi trả REST API `GET /api/history/24h`:
-- `iso_time`, `start_time_iso`, `end_time_iso`, `created_at_iso` $\leftarrow$ tính từ `*_ms` bằng `new Date(ms).toISOString()`.
-- `duration_hms`, `batch_total_hms`, `formatted_time` $\leftarrow$ tính từ `*_sec` bằng `formatDurationHMS()`.
-- `wet_label` (`DRY` / `TRANSITION` / `WET` / `HEAVY_WET`) $\leftarrow$ suy ra từ `wet_percent`.
-- `retract_reason_vi`, `title_vi` $\leftarrow$ ánh xạ từ mã code `retract_reason`, `event_code`.
-- `sample_id`, `doc_id`, `event_id` $\leftarrow$ lấy trực tiếp từ Firestore Document ID (`doc.id`).
+### 4.1. Chỉ mục truy vấn (`nodered_data/firestore.indexes.json`)
+| Collection | Composite Index (tùy chọn tăng tốc) | Fallback tự động trong code |
+| :--- | :--- | :--- |
+| `telemetry` | `device_id` (ASC), `timestamp_ms` (ASC) | Tự động chuyển sang single-field `timestamp_ms` nếu chưa deploy composite index |
+| `drying_sessions` | `device_id` (ASC), `updated_at_ms` (DESC) | Tự động chuyển sang single-field `updated_at_ms` |
+| `events` | `device_id` (ASC), `timestamp_ms` (DESC) | Tự động chuyển sang single-field `timestamp_ms` |
+
+### 4.2. Chính sách lưu trữ & tự dọn (Retention / TTL)
+- Biến môi trường `.env` (có giá trị mặc định trong `backend/services/config.js`):
+  - `SENSOR_SAMPLE_SAVE_INTERVAL_MS=60000` (60 giây/mẫu `telemetry`).
+  - `DEVICE_SYNC_INTERVAL_MS=300000` (5 phút/lần heartbeat `devices` khi không đổi trạng thái).
+  - `TELEMETRY_RETENTION_DAYS=30` (tự động hết hạn mẫu `telemetry` sau 30 ngày).
+  - `TELEMETRY_CLEANUP_INTERVAL_MS=21600000` (tự dọn nền tối đa 1 lần / 6 giờ).
+- **Khuyến nghị bật TTL gốc trên Firebase Console:** vào *Firestore Database → Time-to-live (TTL)* → tạo policy cho collection `telemetry`, trường `expire_at`.
+
+### 4.3. Lệnh kiểm tra & dọn dẹp dữ liệu Cloud Firestore
+```bash
+# Xem trước số document/trường thừa (dry-run, không ghi DB)
+npm run db:cleanup
+
+# Thực thi xóa doc rác/test và chuẩn hóa toàn bộ schema trên Cloud
+node scripts/cleanup-firestore.js --apply
+```

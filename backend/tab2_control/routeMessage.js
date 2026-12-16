@@ -30,7 +30,8 @@ function routeMessage(gateway, msg, now = Date.now()) {
     else if (msg.payload && typeof msg.payload === 'object') {
       const p = msg.payload;
       const devId = p.device_id || session.deviceId || gateway.deviceId;
-      gateway.updateShadow(devId, p, now);
+      // Simulation chỉ cập nhật RAM Shadow cục bộ (persist: false), tuyệt đối không ghi đè devices trên Cloud Firestore
+      gateway.updateShadow(devId, p, now, { persist: false });
       // UI preview only: never feeds real telemetry/history/notifications.
       simulation = { socketid, payload: { is_simulation: true, device_id: devId, temperature: Number(p.temp), humidity: Number(p.hum),
         rain_percent: Number(p.rain_pct), weather_type: p.weather_type, rack_state: p.rack_state,
@@ -58,7 +59,8 @@ function routeMessage(gateway, msg, now = Date.now()) {
     } else {
       patch = p;
     }
-    const shadow = gateway.updateShadow(devId, patch, now);
+    // Lệnh mô phỏng chỉ cập nhật RAM Shadow cục bộ (persist: false), không ghi lên Cloud Firestore
+    const shadow = gateway.updateShadow(devId, patch, now, { persist: false });
     feedback.push(gateway.result('ACCEPTED', 'OK', socketid, {
       device_id: devId,
       resulting_state: {

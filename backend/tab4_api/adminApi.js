@@ -117,9 +117,7 @@ function provisionAdminUser(msg, flow, global, node) {
                 email,
                 full_name: fullName,
                 role,
-                assigned_devices,
-                device_id: primaryDevice,
-                ...(pushsaferDeviceId ? { pushsafer_device_id: pushsaferDeviceId } : {})
+                assigned_devices
             }).catch(e => console.warn('Lỗi Firestore setUserProfile:', e.message));
 
             for (const dev of assigned_devices) {

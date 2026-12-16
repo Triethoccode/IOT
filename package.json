@@ -8,6 +8,7 @@
     "build:flows": "node scripts/build-control-flow.js",
     "configure:control": "powershell -NoProfile -File scripts/configure-control.ps1",
     "provision": "node scripts/provision-customer.js",
+    "db:cleanup": "node scripts/cleanup-firestore.js",
     "cloud-worker": "node backend/services/index.js"
   },
   "dependencies": {

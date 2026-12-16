@@ -93,9 +93,9 @@ test('legacy UI commands normalize to one canonical protocol',()=>{
 });
 test('all dashboard controls route through gateway; no optimistic feedback or sample seed',()=>{
   const nodes=JSON.parse(fs.readFileSync(require.resolve('../nodered_data/flows.json'),'utf8'));
-  const controls=['ui_btn_extend','ui_btn_retract','ui_btn_reset_timer','ui_switch_mode','ui_switch_fan','ui_switch_light','ui_stitch_webapp'];
-  for(const id of controls) assert.deepEqual(nodes.find(n=>n.id===id).wires,[['fn_linh_control_gateway']]);
-  assert.equal(nodes.some(n=>['fn_local_control_feedback','inject_startup_seed'].includes(n.id)),false);
+  assert.deepEqual(nodes.find(n=>n.id==='ui_stitch_webapp').wires,[['fn_linh_control_gateway']]);
+  for(const n of nodes.filter(n=>['ui_button','ui_switch'].includes(n.type))) assert.deepEqual(n.wires,[['fn_linh_control_gateway']]);
+  assert.equal(nodes.some(n=>['fn_local_control_feedback','inject_startup_seed','ui_command_result','fn_linh_connection_ui'].includes(n.id)),false);
   for(const n of nodes.filter(n=>n.type==='function')) assert.doesNotThrow(()=>new vm.Script(`(function(msg,node,flow,global,env){${n.func}\n})`));
   const ids=new Set(nodes.map(n=>n.id));
   for(const n of nodes) for(const wire of n.wires || []) for(const id of wire) assert.ok(ids.has(id),`dangling wire ${id}`);

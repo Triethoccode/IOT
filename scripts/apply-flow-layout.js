@@ -116,19 +116,6 @@ function applyFiveTabLayout(inputNodes) {
     inWires: [['ui_stitch_webapp']]
   });
 
-  // Connection status -> Online Text (Tab 2 -> Tab 1)
-  addLinkPair({
-    outId: 'link_out_conn_online',
-    inId: 'link_in_conn_online',
-    outTab: 'tab_aerodry_flow',
-    inTab: 'tab_uplink_telemetry',
-    outName: '→ Online Status (Tab 1)',
-    inName: '← Online Status (Tab 2)',
-    outX: 1335, outY: 410,
-    inX: 760, inY: 180,
-    inWires: [['ui_text_online']]
-  });
-
   // 4. Re-wire outputs directly without intermediate legacy links
   const telemetryFn = byId('fn_process_telemetry');
   if (telemetryFn) {
@@ -154,13 +141,8 @@ function applyFiveTabLayout(inputNodes) {
     alertFn.wires = [
       ['debug_pushsafer', 'link_out_alert_to_ui'],
       ['debug_smtp_email'],
-      ['ui_toast_emergency']
+      []
     ];
-  }
-
-  const connUiFn = byId('fn_linh_connection_ui');
-  if (connUiFn) {
-    connUiFn.wires = [['link_out_conn_online']];
   }
 
   // Route Admin & Demo Alert API functions to their own clean HTTP response nodes
@@ -190,7 +172,6 @@ function applyFiveTabLayout(inputNodes) {
     ui_text_dryer_advice:   { z: 'tab_uplink_telemetry', x: 960, y: 585 },
     debug_firestore_record: { z: 'tab_uplink_telemetry', x: 960, y: 635 },
     ui_chart_temp_hum:      { z: 'tab_uplink_telemetry', x: 1290, y: 248 },
-    ui_chart_sessions:      { z: 'tab_uplink_telemetry', x: 1290, y: 335 },
 
     mqtt_in_session:        { z: 'tab_uplink_telemetry', x: 180, y: 785 },
     fn_process_session:     { z: 'tab_uplink_telemetry', x: 510, y: 785 },
@@ -205,18 +186,6 @@ function applyFiveTabLayout(inputNodes) {
     fn_linh_broker_status:  { z: 'tab_aerodry_flow', x: 410, y: 470 },
     fn_linh_control_gateway:{ z: 'tab_aerodry_flow', x: 740, y: 360 },
     mqtt_out_rack:          { z: 'tab_aerodry_flow', x: 1120, y: 290 },
-    ui_command_result:      { z: 'tab_aerodry_flow', x: 1120, y: 350 },
-    fn_linh_connection_ui:  { z: 'tab_aerodry_flow', x: 1120, y: 410 },
-    ui_btn_extend:          { z: 'tab_aerodry_flow', x: 180, y: 600 },
-    ui_btn_retract:         { z: 'tab_aerodry_flow', x: 180, y: 650 },
-    ui_btn_reset_timer:     { z: 'tab_aerodry_flow', x: 180, y: 700 },
-    ui_switch_mode:         { z: 'tab_aerodry_flow', x: 180, y: 750 },
-    ui_switch_fan:          { z: 'tab_aerodry_flow', x: 180, y: 800 },
-    ui_switch_light:        { z: 'tab_aerodry_flow', x: 180, y: 850 },
-    ui_switch_sim:          { z: 'tab_aerodry_flow', x: 440, y: 625 },
-    ui_btn_sim_sunny:       { z: 'tab_aerodry_flow', x: 440, y: 685 },
-    ui_btn_sim_shower:      { z: 'tab_aerodry_flow', x: 440, y: 745 },
-    ui_btn_sim_heavy_rain:  { z: 'tab_aerodry_flow', x: 440, y: 805 },
 
     // --- TAB 3: ALERTS & NOTIFICATIONS (W21) ---
     mqtt_in_alert:          { z: 'tab_alerts_w21', x: 200, y: 140 },
@@ -224,7 +193,6 @@ function applyFiveTabLayout(inputNodes) {
     fn_emergency_alert:     { z: 'tab_alerts_w21', x: 540, y: 180 },
     debug_pushsafer:        { z: 'tab_alerts_w21', x: 960, y: 115 },
     debug_smtp_email:       { z: 'tab_alerts_w21', x: 960, y: 215 },
-    ui_toast_emergency:     { z: 'tab_alerts_w21', x: 960, y: 265 },
 
     // --- TAB 4: REST API BACKEND ---
     http_in_auth_request_otp:    { z: 'tab_rest_api', x: 190, y: 100 },
@@ -276,12 +244,12 @@ function applyFiveTabLayout(inputNodes) {
       color: '#0284c7',
       x: 54, y: 49, w: 1380, h: 677,
       members: [
-        'mqtt_in_telemetry', 'fn_process_telemetry', 'link_in_conn_online',
+        'mqtt_in_telemetry', 'fn_process_telemetry',
         'ui_gauge_rssi', 'ui_text_ip', 'ui_text_online',
         'ui_gauge_temp', 'ui_gauge_hum', 'ui_gauge_rain', 'ui_text_weather',
         'ui_text_rack_status', 'ui_text_extended_at', 'ui_text_retracted_at',
         'ui_text_drying_total', 'ui_text_dryer_advice',
-        'ui_chart_temp_hum', 'ui_chart_sessions',
+        'ui_chart_temp_hum',
         'debug_firestore_record', 'link_out_telemetry_to_ui'
       ]
     },
@@ -308,21 +276,10 @@ function applyFiveTabLayout(inputNodes) {
       z: 'tab_aerodry_flow',
       name: '2B. Cổng Điều Khiển (Auth, Lệnh MQTT, ACK, Heartbeat, Watchdog)',
       color: '#059669',
-      x: 54, y: 249, w: 1332, h: 262,
+      x: 54, y: 249, w: 1212, h: 262,
       members: [
         'mqtt_linh_ack', 'mqtt_linh_heartbeat', 'linh_tick', 'linh_broker_status', 'fn_linh_broker_status',
-        'fn_linh_control_gateway', 'mqtt_out_rack', 'ui_command_result', 'fn_linh_connection_ui', 'link_out_conn_online'
-      ]
-    },
-    {
-      id: 'grp_control_legacy',
-      z: 'tab_aerodry_flow',
-      name: '2C. Điều khiển Dashboard nền (Legacy Controls)',
-      color: '#64748b',
-      x: 54, y: 559, w: 552, h: 332,
-      members: [
-        'ui_btn_extend', 'ui_btn_retract', 'ui_btn_reset_timer', 'ui_switch_mode', 'ui_switch_fan', 'ui_switch_light',
-        'ui_switch_sim', 'ui_btn_sim_sunny', 'ui_btn_sim_shower', 'ui_btn_sim_heavy_rain'
+        'fn_linh_control_gateway', 'mqtt_out_rack'
       ]
     },
 
@@ -330,12 +287,12 @@ function applyFiveTabLayout(inputNodes) {
     {
       id: 'grp_alerts_w21',
       z: 'tab_alerts_w21',
-      name: '3A. Cảnh báo khẩn cấp (PushSafer API + Email SMTP + Popup Web)',
+      name: '3A. Cảnh báo khẩn cấp (PushSafer API + Email SMTP + Web UI)',
       color: '#e11d48',
-      x: 54, y: 69, w: 1072, h: 242,
+      x: 54, y: 69, w: 1072, h: 202,
       members: [
         'mqtt_in_alert', 'fn_trigger_sim_alert', 'fn_emergency_alert',
-        'debug_pushsafer', 'debug_smtp_email', 'link_out_alert_to_ui', 'ui_toast_emergency'
+        'debug_pushsafer', 'debug_smtp_email', 'link_out_alert_to_ui'
       ]
     },
 

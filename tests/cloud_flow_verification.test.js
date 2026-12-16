@@ -300,5 +300,137 @@ describe('W18, W19, W21 - Cloud Flow Node-RED & Backend Verification', () => {
     assert.ok(sentMsg.payload.has_data, 'Must have data even when Node-RED RAM was completely empty');
     assert.ok(sentMsg.payload.chart_24h.points.length >= 1, 'Must include sensor sample points from Firestore');
     assert.ok(sentMsg.payload.session_logs.length >= 1, 'Must include session logs from Firestore');
+    assert.ok(sentMsg.payload.drying_summary.active_batch, 'Must derive active_batch from drying_sessions after restart');
+  });
+
+  it('FirestoreService keeps light_percent + expire_at in telemetry, omits sensors from devices, throttles Cloud writes to 60s + dirty-check', async () => {
+    const writes = [];
+    const mockDb = {
+      collection: (colName) => ({
+        doc: (docId) => ({
+          set: async (data, opts) => {
+            writes.push({ colName, docId, data, opts });
+          }
+        })
+      })
+    };
+
+    const backend = createAeroDryBackend({
+      firestore: { sampleSaveIntervalMs: 60000, deviceSyncIntervalMs: 300000, telemetryRetentionDays: 30 }
+    }, { db: mockDb });
+
+    const t0 = 1796000000000;
+    const basePayload = {
+      device_id: 'esp32_01',
+      temp: 30.5,
+      hum: 62,
+      rain_pct: 5,
+      sensors: { dht_valid: true, temperature_c: 30.5, humidity_pct: 62, wet_percent: 5, light_percent: 78, is_dark: false },
+      rack_state: 1,
+      mode: 'AUTO',
+      drying_sec: 120,
+      wifi: { rssi: -55, ip: '192.168.1.10' },
+      is_simulation: false
+    };
+
+    // 1. t0: first sample saves 1 telemetry + 1 devices
+    const r0 = await backend.firestoreService.handleTelemetry(basePayload, t0);
+    assert.equal(r0.savedSample, true);
+    assert.equal(r0.syncedDevice, true);
+    assert.equal(writes.length, 2);
+
+    const teleWrite = writes.find(w => w.colName === 'telemetry');
+    const devWrite = writes.find(w => w.colName === 'devices');
+    assert.equal(teleWrite.data.light_percent, 78, 'telemetry must keep light_percent');
+    assert.ok(teleWrite.data.expire_at instanceof Date, 'telemetry must include expire_at TTL Date');
+    assert.equal(teleWrite.data.control_mode, undefined, 'telemetry must omit redundant control_mode');
+    assert.equal(teleWrite.data.total_drying_sec, undefined, 'telemetry must omit redundant total_drying_sec');
+    assert.equal(devWrite.data.sensors, undefined, 'devices must NOT duplicate sensors');
+
+    // 2. t0 + 2.5s..57.5s: 2.5s ticks MUST NOT write anything to Cloud Firestore
+    for (let i = 1; i <= 5; i++) {
+      const rMid = await backend.firestoreService.handleTelemetry(basePayload, t0 + i * 2500);
+      assert.equal(rMid.savedSample, false);
+      assert.equal(rMid.reason, 'THROTTLED_60S_INTERVAL');
+    }
+    assert.equal(writes.length, 2, 'No Cloud writes allowed during 2.5s ticks');
+
+    // 3. t0 + 60s with UNCHANGED actuator/drying state: saves 1 telemetry, skips redundant devices Cloud write
+    const r1 = await backend.firestoreService.handleTelemetry(basePayload, t0 + 60000);
+    assert.equal(r1.savedSample, true);
+    assert.equal(r1.syncedDevice, false, 'Unchanged device state skips Cloud write until heartbeat');
+    assert.equal(writes.length, 3);
+
+    // 4. t0 + 120s with CHANGED actuator state: saves 1 telemetry + 1 devices
+    const r2 = await backend.firestoreService.handleTelemetry({ ...basePayload, rack_state: 0 }, t0 + 120000);
+    assert.equal(r2.savedSample, true);
+    assert.equal(r2.syncedDevice, true, 'Changed actuator state must sync devices to Cloud');
+    assert.equal(writes.length, 5);
+
+    // 5. HistoryQueryService exposes light_percent and never queries Cloud batches
+    const hist = await backend.getHistory24h({ deviceId: 'esp32_01', nowMs: t0 + 130000 });
+    assert.equal(hist.chart_24h.points[0].light_percent, 78);
+
+    // 6. cleanupExpiredTelemetry removes samples older than 30 days
+    backend.firestoreService.memoryStore.sensor_samples.push({
+      sample_id: 'SMP_OLD',
+      device_id: 'esp32_01',
+      timestamp_ms: t0 - 35 * 86400 * 1000
+    });
+    const cleanRes = await backend.firestoreService.cleanupExpiredTelemetry(t0 + 130000);
+    assert.equal(cleanRes.deletedMemory, 1);
+
+    // 7. setUserProfile writes minimal schema without device_id, pushsafer_device_id, or password_hash
+    await backend.firestoreService.setUserProfile('u_test', {
+      email: 'Test@Example.com',
+      full_name: 'Tester',
+      role: 'customer',
+      device_id: 'esp32_01',
+      assigned_devices: ['esp32_01'],
+      pushsafer_device_id: 'gs9999',
+      password_hash: 'should_not_be_saved'
+    });
+    const userWrite = writes.find(w => w.colName === 'users' && w.docId === 'u_test');
+    assert.deepEqual(userWrite.data.assigned_devices, ['esp32_01']);
+    assert.equal(userWrite.data.device_id, undefined);
+    assert.equal(userWrite.data.pushsafer_device_id, undefined);
+    assert.equal(userWrite.data.password_hash, undefined);
+  });
+
+  it('ControlGateway.updateShadow never persists on 2.5s telemetry or Simulation Mode; only persists on real ACK', () => {
+    const { ControlGateway, routeMessage } = require('../backend/tab2_control');
+    const persisted = [];
+    const fakeFs = {
+      saveDeviceActuators: async (devId, act, dry) => {
+        persisted.push({ devId, act, dry });
+      }
+    };
+    const gw = new ControlGateway({
+      verifyIdentity: (e, p) => e === 'a' && p === 'b',
+      firestoreService: fakeFs
+    });
+    const now = 1800000000000;
+    gw.brokerOnline = true;
+    gw.login({ socketid: 's1', payload: { email: 'a', password: 'b' } }, now);
+    gw.heartbeat({ payload: { device_id: 'esp32_01', group_id: 'G21_24C11', boot_id: 'b1', connection_id: 1, status: 'ONLINE' } }, now);
+
+    // 1. Default updateShadow (like 2.5s telemetry) updates RAM including light_percent/is_dark without writing Firestore
+    const sh = gw.updateShadow('esp32_01', { sensors: { light_percent: 66, is_dark: false }, rack_state: 1 }, now);
+    assert.equal(sh.light_percent, 66);
+    assert.equal(sh.is_dark, false);
+    assert.equal(persisted.length, 0);
+
+    // 2. Simulation mode commands & telemetry NEVER persist to Firestore
+    routeMessage(gw, { topic: 'simulation_mode', socketid: 's1', payload: true }, now);
+    routeMessage(gw, { topic: 'aerodry/g21/sim/esp32_01/telemetry', socketid: 's1', payload: { temp: 35, hum: 40, rain_pct: 0 } }, now);
+    routeMessage(gw, { topic: 'simulation_command', socketid: 's1', payload: { action: 'SET_FAN', params: { state: 'ON' } } }, now);
+    assert.equal(persisted.length, 0, 'Simulation mode must never persist to Firestore');
+
+    // 3. Real hardware ACK DOES persist to Firestore
+    const cmdOut = gw.command({ socketid: 's1', payload: { action: 'SET_ROD', params: { target: 'RETRACTED' } } }, now + 1);
+    const cmdId = JSON.parse(cmdOut.mqtt.payload).cmd_id;
+    gw.ack({ payload: { device_id: 'esp32_01', boot_id: 'b1', connection_id: 1, cmd_id: cmdId, status: 'ACCEPTED', reason: 'OK', resulting_state: { rod_state: 'RETRACTED' } } }, now + 2);
+    assert.equal(persisted.length, 1, 'Real ACK must persist device actuators to Firestore');
+    assert.equal(persisted[0].act.rod_state, 'RETRACTED');
   });
 });

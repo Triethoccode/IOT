@@ -2221,13 +2221,17 @@
       if (!state.pending) flushHwQueue();
     } else if (p.kind === 'device_alert') {
       if (p.device_id && state.deviceId && p.device_id !== state.deviceId) return;
-      if (!state.simulation && state.authenticated && state.role !== 'admin' && p.event_code === 'HIGH_HUMIDITY_PROLONGED') {
-        const humStr = p.humidity_pct != null ? ` (${p.humidity_pct}%)` : '';
-        if (!state.fan_active) {
-          window.adShowToast(`🌫️ Độ ẩm cao kéo dài${humStr}! Đã gửi Email cảnh báo — vui lòng bật quạt sấy.`, 'warning');
-          if (el('ad-humidity-dialog')) el('ad-humidity-dialog').style.display = 'flex';
-        } else {
-          window.adShowToast(`🌫️ Độ ẩm cao kéo dài${humStr}! Quạt sấy đối lưu đang hoạt động.`, 'info');
+      if (!state.simulation && state.authenticated && state.role !== 'admin') {
+        if (p.event_code === 'HIGH_HUMIDITY_PROLONGED') {
+          const humStr = p.humidity_pct != null ? ` (${p.humidity_pct}%)` : '';
+          if (!state.fan_active) {
+            window.adShowToast(`🌫️ Độ ẩm cao kéo dài${humStr}! Đã gửi Email cảnh báo — vui lòng bật quạt sấy.`, 'warning');
+            if (el('ad-humidity-dialog')) el('ad-humidity-dialog').style.display = 'flex';
+          } else {
+            window.adShowToast(`🌫️ Độ ẩm cao kéo dài${humStr}! Quạt sấy đối lưu đang hoạt động.`, 'info');
+          }
+        } else if (p.event_code === 'AUTO_RAIN_RETRACT' || p.event_code === 'MANUAL_RAIN_WARNING') {
+          window.adShowToast('⛈️ ' + (p.text || 'Phát hiện mưa! Hệ thống đã phát cảnh báo.'), 'warning');
         }
       }
     } else if ('temperature' in p && Boolean(p.is_simulation) === state.simulation) {

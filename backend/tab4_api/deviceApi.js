@@ -52,7 +52,7 @@ function updateDeviceActuators(msg, flow, global, node) {
     if (body.fan_timer_sec !== undefined) patch.fan_timer_sec = Number(body.fan_timer_sec);
 
     if (gw && typeof gw.updateShadow === "function") {
-        gw.updateShadow(deviceId, patch, nowMs);
+        gw.updateShadow(deviceId, patch, nowMs, { persist: false });
     }
 
     if (backend && backend.firestoreService && typeof backend.firestoreService.saveDeviceActuators === "function") {

@@ -24,6 +24,12 @@ module.exports = {
     projectId: process.env.FIREBASE_PROJECT_ID || 'aerodry-iot',
     // Mục 3.7: Mẫu cảm biến lưu định kỳ dự kiến mỗi 60 giây (60000 ms), độc lập với chu kỳ 2.5s của web
     sampleSaveIntervalMs: Number(process.env.SENSOR_SAMPLE_SAVE_INTERVAL_MS || 60000),
+    // Chu kỳ đồng bộ nhịp tim trạng thái devices/{deviceId} khi không có thay đổi actuator (mặc định 5 phút)
+    deviceSyncIntervalMs: Number(process.env.DEVICE_SYNC_INTERVAL_MS || 5 * 60 * 1000),
+    // Chính sách lưu trữ tự động (TTL/Retention) cho chuỗi mẫu telemetry (mặc định 30 ngày)
+    telemetryRetentionDays: Math.max(1, Number(process.env.TELEMETRY_RETENTION_DAYS || 30)),
+    // Chu kỳ tối thiểu giữa 2 lần tự dọn mẫu telemetry quá hạn ở nền (mặc định 6 giờ)
+    telemetryCleanupIntervalMs: Number(process.env.TELEMETRY_CLEANUP_INTERVAL_MS || 6 * 3600 * 1000),
     collections: {
       users: 'users',
       devices: 'devices',

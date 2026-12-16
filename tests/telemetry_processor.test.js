@@ -97,3 +97,61 @@ test('processTelemetry: 60s Firestore sample filter', () => {
   const out3 = processTelemetry(msg, flow, global, null, 1065000);
   assert.equal(out3[12].payload.firestore_saved_60s, true);
 });
+
+test('processTelemetry: keeps 2.5s realtime light_percent, does not persist shadow, and does not duplicate drying_sessions on retract', () => {
+  const flowStore = new Map();
+  const flow = {
+    get: (key) => flowStore.get(key),
+    set: (key, val) => flowStore.set(key, val)
+  };
+  const shadowCalls = [];
+  const sessionCalls = [];
+  const global = {
+    get: (key) => {
+      if (key === 'aeroDryControl') {
+        return { updateShadow: (id, patch, now, opts) => shadowCalls.push({ id, patch, now, opts }) };
+      }
+      if (key === 'aeroDryBackend') {
+        return {
+          firestoreService: {
+            handleTelemetry: () => {},
+            handleSessionPacket: (p) => sessionCalls.push(p)
+          }
+        };
+      }
+      return null;
+    }
+  };
+
+  // t=0: extended (rack_state = 1) with light_percent
+  const out1 = processTelemetry({
+    payload: {
+      device_id: 'esp32_01',
+      temp: 31,
+      hum: 60,
+      rain_pct: 0,
+      rack_state: 1,
+      sensors: { light_percent: 84, is_dark: false }
+    }
+  }, flow, global, null, 2000000);
+
+  assert.equal(out1[12].payload.light_percent, 84);
+  assert.equal(out1[12].payload.is_dark, false);
+  assert.equal(shadowCalls[0].opts.persist, false);
+
+  // t=2.5s: retracted (rack_state 1 -> 0) -> must still emit 2.5s realtime UI payload, but NOT duplicate handleSessionPacket
+  const out2 = processTelemetry({
+    payload: {
+      device_id: 'esp32_01',
+      temp: 29,
+      hum: 80,
+      rain_pct: 45,
+      rack_state: 0,
+      sensors: { light_percent: 32, is_dark: false }
+    }
+  }, flow, global, null, 2002500);
+
+  assert.equal(out2[12].payload.light_percent, 32);
+  assert.equal(out2[12].payload.rain_percent, 45);
+  assert.equal(sessionCalls.length, 0, 'processTelemetry must not duplicate drying_sessions (handled by processSession)');
+});

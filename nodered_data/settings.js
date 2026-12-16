@@ -592,6 +592,7 @@ module.exports = {
           if (Array.isArray(devs)) {
             for (const doc of devs) {
               if (doc && doc.device_id && doc.actuators) {
+                // Khôi phục RAM Shadow khi khởi động (persist: false để không ghi ngược lại Firestore)
                 controlGateway.updateShadow(doc.device_id, {
                   fan_state: doc.actuators.fan_state,
                   rod_state: doc.actuators.rod_state,
@@ -599,7 +600,7 @@ module.exports = {
                   control_mode: doc.actuators.control_mode,
                   light_mode: doc.actuators.light_mode,
                   total_drying_sec: doc.drying?.total_drying_sec || doc.drying?.drying_seconds || 0
-                });
+                }, Date.now(), { persist: false });
               }
             }
           }

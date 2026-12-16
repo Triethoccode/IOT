@@ -93,9 +93,18 @@ class HistoryQueryService {
     // Tuyệt đối không nội suy / tự bịa dữ liệu bù (Mục 3.7)
     const { chartPoints, detectedGaps } = this._buildChartSeriesWithGaps(samples, gapThresholdMs);
 
-    // Tính tổng thời gian phơi trong 24h và tổng của mẻ hiện hành
+    // Tính tổng thời gian phơi trong 24h và tổng của mẻ hiện hành (tự suy từ drying_sessions nếu RAM trống sau restart)
     const totalDryingSec24h = sessions.reduce((acc, s) => acc + Number(s.duration_sec || 0), 0);
-    const activeBatch = batches.length > 0 ? batches[0] : null;
+    let activeBatch = batches.length > 0 ? batches[0] : null;
+    if (!activeBatch && sessions.length > 0) {
+      const latestSession = sessions[0];
+      activeBatch = {
+        batch_id: latestSession.batch_id,
+        status: latestSession.status === 'OPEN' ? 'ACTIVE_DRYING' : 'PAUSED_RETRACTED',
+        total_duration_sec: Number(latestSession.batch_total_drying_sec ?? latestSession.duration_sec ?? 0),
+        last_session_id: Number(latestSession.session_id || 0),
+      };
+    }
 
     // Chuẩn hóa danh sách nhật ký phiên phơi & nguyên nhân thu sào cho UI (tính các trường hiển thị lúc đọc)
     const sessionLogs = sessions.map((s) => ({
@@ -212,6 +221,7 @@ class HistoryQueryService {
             temperature_c: null,
             humidity_pct: null,
             wet_percent: null,
+            light_percent: null,
             is_gap_marker: true,
           });
         }
@@ -226,6 +236,7 @@ class HistoryQueryService {
         humidity_pct: curr.dht_valid ? curr.humidity_pct : null,
         wet_percent: curr.wet_percent,
         wet_label: curr.wet_label || deriveWetLabel(curr.wet_percent),
+        light_percent: curr.light_percent !== undefined ? curr.light_percent : null,
         rod_state: curr.rod_state,
         is_gap_marker: false,
       });
@@ -251,7 +262,22 @@ class HistoryQueryService {
           .get();
         return snap.docs.map((d) => ({ sample_id: d.id, ...d.data() })).filter((d) => !d.is_simulation);
       } catch (err) {
-        // Fallback sang memoryStore nếu query cloud bị lỗi (ví dụ thiếu composite index)
+        // Fallback sang single-field index (timestamp_ms) nếu dự án Firebase chưa deploy composite index
+        try {
+          const snap = await db
+            .collection(col)
+            .where('timestamp_ms', '>=', sinceMs)
+            .where('timestamp_ms', '<=', nowMs)
+            .orderBy('timestamp_ms', 'asc')
+            .limit(Math.min(limit * 2, 2000))
+            .get();
+          return snap.docs
+            .map((d) => ({ sample_id: d.id, ...d.data() }))
+            .filter((d) => d.device_id === deviceId && !d.is_simulation)
+            .slice(-limit);
+        } catch (_) {
+          // Fallback sang memoryStore nếu mất kết nối Cloud
+        }
       }
     }
 
@@ -285,7 +311,22 @@ class HistoryQueryService {
           return snap.docs.map((d) => ({ doc_id: d.id, ...d.data() })).filter((d) => !d.is_simulation);
         }
       } catch (err) {
-        // Fallback sang memoryStore
+        // Fallback sang single-field index (updated_at_ms) nếu chưa deploy composite index
+        try {
+          const snap = await db
+            .collection(col)
+            .where('updated_at_ms', '>=', sinceMs)
+            .orderBy('updated_at_ms', 'desc')
+            .limit(Math.min(limit * 2, 500))
+            .get();
+          const filtered = snap.docs
+            .map((d) => ({ doc_id: d.id, ...d.data() }))
+            .filter((d) => d.device_id === deviceId && !d.is_simulation)
+            .slice(0, limit);
+          if (filtered.length > 0) return filtered;
+        } catch (_) {
+          // Fallback sang memoryStore
+        }
       }
     }
 
@@ -320,7 +361,23 @@ class HistoryQueryService {
           return snap.docs.map((d) => ({ event_id: d.id, ...d.data() })).filter((d) => !d.is_simulation);
         }
       } catch (err) {
-        // Fallback sang memoryStore
+        // Fallback sang single-field index (timestamp_ms) nếu chưa deploy composite index
+        try {
+          const snap = await db
+            .collection(col)
+            .where('timestamp_ms', '>=', sinceMs)
+            .where('timestamp_ms', '<=', nowMs)
+            .orderBy('timestamp_ms', 'desc')
+            .limit(Math.min(limit * 2, 500))
+            .get();
+          const filtered = snap.docs
+            .map((d) => ({ event_id: d.id, ...d.data() }))
+            .filter((d) => d.device_id === deviceId && !d.is_simulation)
+            .slice(0, limit);
+          if (filtered.length > 0) return filtered;
+        } catch (_) {
+          // Fallback sang memoryStore
+        }
       }
     }
 
@@ -337,24 +394,7 @@ class HistoryQueryService {
   }
 
   async _queryBatches(deviceId) {
-    this.firestoreService.initFirebase();
-    const db = this.firestoreService.db;
-    const col = this.config.firestore.collections.batches;
-
-    if (db) {
-      try {
-        const snap = await db
-          .collection(col)
-          .where('device_id', '==', deviceId)
-          .orderBy('updated_at_ms', 'desc')
-          .limit(10)
-          .get();
-        return snap.docs.map((d) => d.data()).filter((d) => !d.is_simulation);
-      } catch (err) {
-        // Fallback sang memoryStore
-      }
-    }
-
+    // Không truy vấn collection `batches` đã loại bỏ trên Cloud Firestore; chỉ lấy tổng hợp RAM (nếu có)
     return Array.from(this.firestoreService.memoryStore.batches.values())
       .filter((b) => b.device_id === deviceId && !b.is_simulation)
       .sort((a, b) => (b.updated_at_ms || 0) - (a.updated_at_ms || 0));

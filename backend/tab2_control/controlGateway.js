@@ -57,6 +57,8 @@ class ControlGateway {
         temperature: null,
         humidity: null,
         rain_percent: null,
+        light_percent: null,
+        is_dark: null,
         weather_type: 'NANG_RAO',
         fan_timer_sec: 0,
         fan_started_at_ms: null,
@@ -104,9 +106,10 @@ class ControlGateway {
     return { ...s };
   }
 
-  updateShadow(deviceId, patch = {}, now = Date.now()) {
+  updateShadow(deviceId, patch = {}, now = Date.now(), options = {}) {
     const devId = deviceId || this.deviceId;
     const s = this.getShadow(devId, now);
+    const shouldPersist = Boolean(options && options.persist === true);
     if (patch.rack_state !== undefined) {
       s.rack_state = patch.rack_state === 'EXTENDED' || patch.rack_state === 1 ? 1 : 0;
       if (s.rack_state === 1 && s.fan_active) {
@@ -158,10 +161,16 @@ class ControlGateway {
     if (patch.hum !== undefined) s.humidity = patch.hum;
     if (patch.rain_percent !== undefined) s.rain_percent = patch.rain_percent;
     if (patch.rain_pct !== undefined) s.rain_percent = patch.rain_pct;
+    if (patch.light_percent !== undefined) s.light_percent = patch.light_percent;
+    if (patch.sensors?.light_percent !== undefined) s.light_percent = patch.sensors.light_percent;
+    if (patch.is_dark !== undefined) s.is_dark = Boolean(patch.is_dark);
+    if (patch.sensors?.is_dark !== undefined) s.is_dark = Boolean(patch.sensors.is_dark);
     if (patch.weather_type !== undefined) s.weather_type = patch.weather_type;
     s.last_updated_ms = now;
     this.shadows.set(devId, s);
-    if (this.firestoreService && typeof this.firestoreService.saveDeviceActuators === 'function') {
+    // Chỉ ghi lên Cloud Firestore khi có cờ persist: true (ví dụ ACK lệnh điều khiển thật),
+    // tránh ghi spam mỗi 2.5s telemetry hoặc rò rỉ trạng thái từ Simulation Mode
+    if (shouldPersist && this.firestoreService && typeof this.firestoreService.saveDeviceActuators === 'function') {
       this.firestoreService.saveDeviceActuators(devId, {
         fan_state: s.fan_active ? 'ON' : 'OFF',
         rod_state: s.rack_state === 1 ? 'EXTENDED' : 'RETRACTED',
@@ -314,7 +323,7 @@ class ControlGateway {
       !['ACCEPTED', 'REJECTED', 'EXPIRED'].includes(p.status)) return null;
     this.pending = null;
     if (p.resulting_state) {
-      this.updateShadow(p.device_id || pending.device_id, p.resulting_state, now);
+      this.updateShadow(p.device_id || pending.device_id, p.resulting_state, now, { persist: true });
     }
     return this.result(p.status, p.reason, pending.socketid, { cmd_id: p.cmd_id, resulting_state: p.resulting_state, device_id: p.device_id });
   }

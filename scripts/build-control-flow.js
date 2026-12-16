@@ -8,21 +8,18 @@ let nodes = JSON.parse(fs.readFileSync(target, 'utf8'));
 const find = id => nodes.find(n => n.id === id);
 const tab = 'tab_aerodry_flow';
 const gatewayId = 'fn_linh_control_gateway';
-// Remove the optimistic feedback, old bypass router, sample injection, and mock login.
+// Remove the optimistic feedback, old bypass router, sample injection, mock login, and unused hidden legacy UI controls.
 const removed = new Set(['fn_local_control_feedback','fn_stitch_downlink_router','inject_startup_seed','fn_seed_dashboard',
   'fn_store_credentials','ui_input_email','ui_input_password','ui_btn_login','ui_text_auth_status',
-  'ui_text_login_banner','ui_control_redirect','ui_tab_login','ui_group_login']);
+  'ui_text_login_banner','ui_control_redirect','ui_tab_login','ui_group_login','ui_chart_sessions',
+  'ui_command_result','fn_linh_connection_ui','link_out_conn_online','link_in_conn_online','grp_control_legacy',
+  'ui_btn_extend','ui_btn_retract','ui_btn_reset_timer','ui_switch_mode','ui_switch_fan','ui_switch_light',
+  'ui_switch_sim','ui_btn_sim_sunny','ui_btn_sim_shower','ui_btn_sim_heavy_rain','ui_toast_emergency']);
 nodes = nodes.filter(n => !removed.has(n.id));
 for (const n of nodes) if (n.wires) n.wires = n.wires.map(w => w.filter(id => !removed.has(id)));
 function upsert(node) {
   nodes = nodes.filter(n => n.id !== node.id);
   nodes.push({ z: tab, ...node });
-}
-for (const id of ['ui_btn_extend','ui_btn_retract','ui_btn_reset_timer','ui_switch_mode','ui_switch_fan','ui_switch_light','ui_switch_sim',
-  'ui_btn_sim_sunny','ui_btn_sim_shower','ui_btn_sim_heavy_rain']) {
-  const n = find(id); n.wires = [[gatewayId]];
-  if (n.topic?.startsWith('smartdry/sensor/')) n.topic = 'aerodry/g21/sim/esp32_01/telemetry';
-  if (n.id === 'ui_btn_reset_timer') { n.payload = JSON.stringify({action:'RESET_COUNTER',confirmed:false}); n.tooltip = 'Dùng nút Reset trong giao diện chính để xác nhận mẻ mới'; }
 }
 find('mqtt_in_telemetry').topic = 'aerodry/g21/esp32_01/telemetry';
 find('mqtt_in_telemetry').name = 'MQTT In: Telemetry (2.5s)';
@@ -456,7 +453,7 @@ for (const [fnId, fnCode] of Object.entries(functionDelegates)) {
 upsert({ id: gatewayId, type:'function', name:'Control Gateway: Xác thực, Lệnh, ACK & Heartbeat', outputs:4,
   func:'return global.get("aeroDryTab2").routeMessage(global.get("aeroDryControl"), msg);',
   initialize:'global.get("aeroDryControl").reset();', finalize:'global.get("aeroDryControl").reset();',
-  x:510,y:700,wires:[['mqtt_out_rack'],['ui_stitch_webapp','ui_command_result'],['ui_stitch_webapp','fn_linh_connection_ui'],['ui_stitch_webapp']] });
+  x:510,y:700,wires:[['mqtt_out_rack'],['ui_stitch_webapp'],['ui_stitch_webapp'],['ui_stitch_webapp']] });
 for (const [suffix,topic,label] of [['heartbeat','heartbeat','MQTT In: Heartbeat (10s)'],['ack','ack','MQTT In: Phản hồi ACK']]) upsert({ id:'mqtt_linh_'+suffix,type:'mqtt in',
   name:label,topic:`aerodry/g21/esp32_01/${topic}`,qos:'0',datatype:'json',broker:broker.id,
   nl:false,rap:true,rh:0,inputs:0,x:180,y:suffix==='ack'?900:950,wires:[[gatewayId]] });
@@ -464,10 +461,6 @@ upsert({ id:'linh_tick',type:'inject',name:'Watchdog: Kiểm tra Timeout / Offli
   repeat:'1',once:true,onceDelay:'0.2',x:180,y:1000,wires:[[gatewayId]] });
 upsert({ id:'linh_broker_status',type:'status',name:'Trạng thái kết nối MQTT Broker',scope:['mqtt_linh_heartbeat'],x:180,y:1050,wires:[['fn_linh_broker_status']] });
 upsert({ id:'fn_linh_broker_status',type:'function',name:'Xử lý sự kiện MQTT Broker',outputs:1,func:'return global.get("aeroDryTab2").formatBrokerStatus(msg);',x:380,y:1050,wires:[[gatewayId]] });
-upsert({ id:'fn_linh_connection_ui',type:'function',name:'Cập nhật trạng thái kết nối Web',outputs:1,
-  func:'return global.get("aeroDryTab2").formatConnectionStatus(msg);',x:760,y:1000,wires:[['ui_text_online']] });
-upsert({ id:'ui_command_result',type:'ui_text',group:'ui_group_col3_actuator',order:8,width:6,height:1,label:'Phản hồi thiết bị',
-  format:'{{msg.payload.status}} {{msg.payload.reason}}',layout:'row-spread',x:970,y:700,wires:[] });
 nodes = applyFiveTabLayout(nodes);
 fs.writeFileSync(target,JSON.stringify(nodes,null,4)+'\n');
 console.log(`Updated ${nodes.length} nodes in nodered_data/flows.json`);

@@ -11,12 +11,12 @@ function processSession(msg, flow, global, node) {
         return null;
     }
 
-    if (!data || data.device_id !== "esp32_01") return null;
+    if (!data || !data.device_id) return null;
 
     const nowMs = Date.now();
     const isSim = Boolean(data.is_simulation);
 
-    // Cập nhật phiên vào Flow context để phục vụ hiển thị Live UI ngay lập tức
+    // Cập nhật phiên vào Flow context để phục vụ hiển thị Live UI ngay lập tức (chống trùng theo doc_id)
     if (!isSim) {
         const sessions = flow.get("firestore_drying_sessions") || [];
         const durSec = Number(data.session_duration_sec || 0);
@@ -24,21 +24,30 @@ function processSession(msg, flow, global, node) {
         const endEpoch = Number(data.end_epoch || 0);
         const startMs = startEpoch > 1700000000 ? startEpoch * 1000 : (nowMs - durSec * 1000);
         const endMs = endEpoch > 1700000000 ? endEpoch * 1000 : nowMs;
+        const batchId = data.batch_id || flow.get("current_batch_id") || "BATCH_001";
+        const sessionIdNum = Number(data.session_id || sessions.length + 1);
+        const docId = batchId + "_S" + String(sessionIdNum).padStart(3, "0");
 
-        sessions.unshift({
-            doc_id: (data.batch_id || "BATCH_001") + "_S" + String(data.session_id || sessions.length + 1).padStart(3, "0"),
-            batch_id: data.batch_id || flow.get("current_batch_id") || "BATCH_001",
-            session_id: Number(data.session_id || sessions.length + 1),
+        const entry = {
+            doc_id: docId,
+            batch_id: batchId,
+            session_id: sessionIdNum,
             start_time_ms: startMs,
             end_time_ms: endMs,
             duration_sec: durSec,
             retract_reason: data.reason || "MANUAL_OR_AUTO",
             interrupted: Boolean(data.interrupted),
             timestamp_ms: nowMs
-        });
+        };
+        const existingIdx = sessions.findIndex(s => s && s.doc_id === docId);
+        if (existingIdx >= 0) {
+            sessions[existingIdx] = entry;
+        } else {
+            sessions.unshift(entry);
+        }
         flow.set("firestore_drying_sessions", sessions.slice(0, 100));
 
-        // Ghi nhận trực tiếp vào Firestore collection drying_sessions & batches
+        // Ghi nhận duy nhất vào Firestore collection drying_sessions
         try {
             const backend = global.get("aeroDryBackend");
             if (backend && backend.firestoreService) {

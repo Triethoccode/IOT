@@ -186,25 +186,16 @@ async function main() {
     const firestore = new FirestoreService();
     await firestore.setUserProfile(email.replace(/[@.]/g, '_'), {
       email,
-      device_id: deviceId,
       full_name: fullName,
       role: 'customer',
       assigned_devices: [deviceId],
-      pushsafer_device_id: pushsaferDeviceId || undefined
     });
     console.log(`☁️  [Firestore] Đã đồng bộ tài khoản ${email} lên collection users (Cloud).`);
 
     await firestore._saveDoc('devices', deviceId, {
-      device_id: deviceId,
-      owner_email: email,
-      owner_name: fullName,
-      pushsafer_device_id: pushsaferDeviceId || undefined,
+      owner_email: email.trim().toLowerCase(),
+      ...(pushsaferDeviceId ? { pushsafer_device_id: pushsaferDeviceId } : {}),
       status: 'ONLINE',
-      model: 'SmartBreeze Pro V1',
-      updated_at_ms: Date.now()
-    }, true);
-      status: 'ONLINE',
-      model: 'SmartBreeze Pro V1',
       updated_at_ms: Date.now()
     }, true);
     console.log(`☁️  [Firestore] Đã đồng bộ thiết bị ${deviceId} lên collection devices (Cloud).`);

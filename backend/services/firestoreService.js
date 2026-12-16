@@ -11,6 +11,9 @@ class FirestoreService {
     };
     this.db = customDb;
     this.lastSampleSavedAtByDevice = new Map();
+    this.lastDeviceSyncedAtByDevice = new Map();
+    this.lastDeviceStateByDevice = new Map();
+    this.lastCleanupAtMs = 0;
 
     // Bộ nhớ dự phòng cục bộ (dùng khi kiểm thử W06 hoặc khi chưa nạp file serviceAccountKey.json)
     this.memoryStore = {
@@ -79,9 +82,10 @@ class FirestoreService {
   }
 
   /**
-   * [W18 - F19] Xử lý bản tin Telemetry mỗi 2.5s từ ESP32:
-   * - Luôn cập nhật trạng thái mới nhất vào `devices/{deviceId}`
-   * - Chỉ ghi vào `sensor_samples` mỗi 60 giây (60000 ms) để kiểm soát lượng ghi Firestore
+   * [W18 - F19] Xử lý bản tin Telemetry từ ESP32 (chu kỳ gửi web 2.5s):
+   * - Luôn cập nhật trạng thái chấp hành/Wi-Fi trong memoryStore (RAM, không tốn lượt ghi Cloud)
+   * - Giữ nguyên chu kỳ lọc 60 giây (60000 ms) để ghi 1 mẫu tối giản vào `telemetry` (gồm cả light_percent + expire_at TTL)
+   * - Chỉ đồng bộ `devices/{deviceId}` lên Cloud khi qua nhịp 60s VÀ trạng thái thay đổi (dirty-check) hoặc hết chu kỳ heartbeat (mặc định 5 phút); KHÔNG lưu lặp `sensors` vào `devices`
    * - Tuyệt đối bỏ qua bản tin Simulation Mode (`is_simulation == true`)
    */
   async handleTelemetry(payload, nowMs = Date.now()) {
@@ -113,43 +117,44 @@ class FirestoreService {
       ? Number(sensors.humidity_pct ?? payload.hum ?? 0)
       : null;
     const wetPct = Number(sensors.wet_percent ?? payload.rain_pct ?? 0);
+    const lightPct = Number(sensors.light_percent ?? payload.light_percent ?? 0);
     const rodState =
       actuators.rod_state ||
       (payload.rack_state === 1 ? 'EXTENDED' : 'RETRACTED');
     const controlMode = actuators.control_mode || payload.mode || 'AUTO';
+    const fanState = actuators.fan_state || (payload.fan ? 'ON' : 'OFF');
+    const lightMode = actuators.light_mode || payload.light_mode || 'AUTO';
+    const lightState = actuators.light_state || (payload.light ? 'ON' : 'OFF');
+    const batchId = drying.batch_id || payload.batch_id || null;
     const totalDryingSec = Number(drying.total_drying_sec ?? payload.drying_sec ?? 0);
+    const wifiRssi = Number(payload.wifi?.rssi ?? payload.rssi ?? 0);
+    const wifiIp = payload.wifi?.ip || payload.ip || '';
 
-    // 1. Cập nhật snapshot thiết bị hiện hành (chỉ lưu dữ liệu gốc tối giản)
+    // 1. Luôn giữ snapshot thiết bị tối giản trong RAM (KHÔNG lặp trường sensors đã có ở telemetry & RAM Shadow)
     const deviceDoc = {
       last_seen_ms: nowMs,
       wifi: {
-        rssi: Number(payload.wifi?.rssi ?? payload.rssi ?? 0),
-        ip: payload.wifi?.ip || payload.ip || '',
-      },
-      sensors: {
-        dht_valid: dhtValid,
-        temperature_c: tempVal,
-        humidity_pct: humVal,
-        wet_percent: wetPct,
-        light_percent: Number(sensors.light_percent ?? 0),
-        is_dark: Boolean(sensors.is_dark),
+        rssi: wifiRssi,
+        ip: wifiIp,
       },
       actuators: {
         control_mode: controlMode,
         rod_state: rodState,
-        fan_state: actuators.fan_state || (payload.fan ? 'ON' : 'OFF'),
-        light_mode: actuators.light_mode || payload.light_mode || 'AUTO',
-        light_state: actuators.light_state || (payload.light ? 'ON' : 'OFF'),
+        fan_state: fanState,
+        light_mode: lightMode,
+        light_state: lightState,
       },
       drying: {
-        batch_id: drying.batch_id || payload.batch_id || null,
+        batch_id: batchId,
         total_drying_sec: totalDryingSec,
       },
+      updated_at_ms: nowMs,
     };
 
-    await this._saveDoc(this.config.firestore.collections.devices, deviceId, deviceDoc, true);
+    const prevRamDevice = this.memoryStore.devices.get(deviceId) || {};
+    this.memoryStore.devices.set(deviceId, { ...prevRamDevice, ...deviceDoc, device_id: deviceId });
 
-    // 2. Kiểm tra chu kỳ 60 giây trước khi ghi mẫu vào `telemetry` (Mục 3.7)
+    // 2. Kiểm tra chu kỳ 60 giây trước khi ghi lên Cloud Firestore (Mục 3.7)
     const lastSavedMs = this.lastSampleSavedAtByDevice.get(deviceId) || 0;
     const intervalMs = this.config.firestore.sampleSaveIntervalMs;
 
@@ -163,8 +168,9 @@ class FirestoreService {
 
     this.lastSampleSavedAtByDevice.set(deviceId, nowMs);
 
+    const retentionDays = Math.max(1, Number(this.config.firestore.telemetryRetentionDays || 30));
     const sampleId = `SMP_${deviceId}_${timestampMs}`;
-    // Chỉ lưu các trường đo gốc; nhãn hiển thị & chuỗi ISO được tính lúc đọc (HistoryQueryService)
+    // Lưu đúng các trường đo cốt lõi (giữ light_percent theo yêu cầu, bỏ control_mode & total_drying_sec trùng lặp)
     const sampleDoc = {
       device_id: deviceId,
       timestamp_ms: timestampMs,
@@ -172,14 +178,46 @@ class FirestoreService {
       temperature_c: tempVal,
       humidity_pct: humVal,
       wet_percent: wetPct,
-      light_percent: Number(sensors.light_percent ?? 0),
+      light_percent: lightPct,
       rod_state: rodState,
-      control_mode: controlMode,
-      total_drying_sec: totalDryingSec,
+      expire_at: new Date(timestampMs + retentionDays * 86400 * 1000),
     };
 
     await this._saveDoc(this.config.firestore.collections.sensorSamples, sampleId, sampleDoc, false);
-    return { savedSample: true, sampleId, sampleDoc };
+
+    // 3. Đồng bộ `devices/{deviceId}` lên Cloud có kiểm soát: chỉ ghi khi trạng thái thay đổi hoặc hết chu kỳ heartbeat (mặc định 5 phút)
+    const stateSignature = JSON.stringify({
+      actuators: deviceDoc.actuators,
+      batch_id: batchId,
+      total_drying_sec: totalDryingSec,
+      ip: wifiIp,
+    });
+    const prevState = this.lastDeviceStateByDevice.get(deviceId);
+    const lastDeviceSyncMs = this.lastDeviceSyncedAtByDevice.get(deviceId) || 0;
+    const deviceSyncIntervalMs = Number(this.config.firestore.deviceSyncIntervalMs || 5 * 60 * 1000);
+    const rssiChangedSignificantly = !prevState || Math.abs(wifiRssi - prevState.rssi) >= 10;
+    const shouldSyncDeviceCloud =
+      !prevState ||
+      prevState.signature !== stateSignature ||
+      rssiChangedSignificantly ||
+      nowMs - lastDeviceSyncMs >= deviceSyncIntervalMs;
+
+    let syncedDevice = false;
+    if (shouldSyncDeviceCloud) {
+      this.lastDeviceStateByDevice.set(deviceId, { signature: stateSignature, rssi: wifiRssi });
+      this.lastDeviceSyncedAtByDevice.set(deviceId, nowMs);
+      await this._saveDoc(this.config.firestore.collections.devices, deviceId, deviceDoc, true);
+      syncedDevice = true;
+    }
+
+    // 4. Tự động dọn mẫu telemetry quá hạn ở nền (tối đa 1 lần / 6 giờ, không chặn luồng chính)
+    const cleanupIntervalMs = Number(this.config.firestore.telemetryCleanupIntervalMs || 6 * 3600 * 1000);
+    if (process.env.NODE_ENV !== 'test' && nowMs - this.lastCleanupAtMs >= cleanupIntervalMs) {
+      this.lastCleanupAtMs = nowMs;
+      this.cleanupExpiredTelemetry(nowMs).catch(() => {});
+    }
+
+    return { savedSample: true, syncedDevice, sampleId, sampleDoc };
   }
 
   /**
@@ -286,12 +324,48 @@ class FirestoreService {
   // CÁC HÀM NỘI BỘ HỖ TRỢ CẢ FIRESTORE THẬT LẪN BỘ NHỚ CỤC BỘ
   // ==========================================================================
   async _getBatch(batchId) {
+    // Collection `batches` không lưu trên Cloud Firestore (đã tổng hợp qua `drying_sessions`), chỉ tra cứu RAM
+    return this.memoryStore.batches.get(batchId) || null;
+  }
+
+  /**
+   * Dọn tự động các mẫu `telemetry` quá hạn lưu trữ (mặc định > 30 ngày) để tránh phình DB.
+   * Kết hợp cùng trường `expire_at` (hỗ trợ Firestore Native TTL Policy).
+   */
+  async cleanupExpiredTelemetry(nowMs = Date.now(), batchLimit = 200) {
+    const retentionDays = Math.max(1, Number(this.config.firestore.telemetryRetentionDays || 30));
+    const cutoffMs = nowMs - retentionDays * 86400 * 1000;
+
+    // 1. Dọn trên memoryStore
+    const beforeMem = this.memoryStore.sensor_samples.length;
+    this.memoryStore.sensor_samples = this.memoryStore.sensor_samples.filter(
+      (s) => Number(s.timestamp_ms || 0) >= cutoffMs
+    );
+    const deletedMemory = beforeMem - this.memoryStore.sensor_samples.length;
+
+    // 2. Dọn trên Cloud Firestore (giới hạn batchLimit mỗi lượt để không đột biến quota)
+    let deletedCloud = 0;
     this.initFirebase();
     if (this.db) {
-      const snap = await this.db.collection(this.config.firestore.collections.batches).doc(batchId).get();
-      return snap.exists ? snap.data() : null;
+      try {
+        const col = this.config.firestore.collections.sensorSamples || 'telemetry';
+        const snap = await this.db
+          .collection(col)
+          .where('timestamp_ms', '<', cutoffMs)
+          .limit(Math.max(1, Math.min(450, Number(batchLimit || 200))))
+          .get();
+        if (!snap.empty) {
+          const batch = this.db.batch();
+          snap.docs.forEach((doc) => batch.delete(doc.ref));
+          await batch.commit();
+          deletedCloud = snap.size;
+        }
+      } catch (_) {
+        // Không làm gián đoạn luồng chính nếu lỗi quyền/mạng
+      }
     }
-    return this.memoryStore.batches.get(batchId) || null;
+
+    return { cutoffMs, retentionDays, deletedMemory, deletedCloud };
   }
 
   async _saveDoc(collectionName, docId, data, merge = true) {
@@ -358,12 +432,15 @@ class FirestoreService {
     }
     if (memoryEmails.length > 0) return [...new Set(memoryEmails)];
 
-    // 2. Tra cứu Cloud Firestore
+    // 2. Tra cứu Cloud Firestore theo `assigned_devices` (fallback `device_id` nếu còn doc cũ)
     this.initFirebase();
     if (this.db) {
       try {
         const usersCol = this.config.firestore.collections.users || 'users';
-        const snap = await this.db.collection(usersCol).where('device_id', '==', deviceId).get();
+        let snap = await this.db.collection(usersCol).where('assigned_devices', 'array-contains', deviceId).get();
+        if (snap.empty) {
+          snap = await this.db.collection(usersCol).where('device_id', '==', deviceId).get();
+        }
         const emails = [];
         snap.forEach((doc) => {
           const u = doc.data();
@@ -381,7 +458,7 @@ class FirestoreService {
   }
 
   /**
-   * Lấy profile người dùng theo device_id (dùng để tìm pushsafer_device_id, email, full_name)
+   * Lấy profile người dùng theo device_id (dùng để tìm email, full_name, pushsafer_device_id fallback)
    */
   async getUserByDeviceId(deviceId) {
     if (!deviceId) return null;
@@ -394,7 +471,10 @@ class FirestoreService {
     if (this.db) {
       try {
         const usersCol = this.config.firestore.collections.users || 'users';
-        const snap = await this.db.collection(usersCol).where('device_id', '==', deviceId).limit(1).get();
+        let snap = await this.db.collection(usersCol).where('assigned_devices', 'array-contains', deviceId).limit(1).get();
+        if (snap.empty) {
+          snap = await this.db.collection(usersCol).where('device_id', '==', deviceId).limit(1).get();
+        }
         if (!snap.empty) {
           const doc = snap.docs[0];
           return { user_id: doc.id, ...doc.data() };
@@ -442,15 +522,23 @@ class FirestoreService {
 
   /**
    * Lưu hoặc cập nhật thông tin người dùng tối giản vào collection `users`
+   * (Bỏ trùng device_id vì đã có assigned_devices; bỏ pushsafer_device_id vì lưu duy nhất ở devices; bỏ password_hash)
    */
   async setUserProfile(userId, userData) {
     if (!userId || !userData) return;
     const usersCol = this.config.firestore.collections.users || 'users';
-    const { user_id: _ignoredId, ...cleanData } = userData;
-    await this._saveDoc(usersCol, userId, {
-      ...cleanData,
+    const assignedDevices = Array.isArray(userData.assigned_devices) && userData.assigned_devices.length > 0
+      ? [...new Set(userData.assigned_devices.map((d) => String(d).trim()).filter(Boolean))]
+      : (userData.device_id ? [String(userData.device_id).trim()] : []);
+
+    const minimalUser = {
+      ...(userData.email ? { email: String(userData.email).trim().toLowerCase() } : {}),
+      ...(userData.full_name || userData.fullName ? { full_name: String(userData.full_name || userData.fullName).trim() } : {}),
+      ...(userData.role ? { role: String(userData.role).trim() } : {}),
+      ...(assignedDevices.length > 0 ? { assigned_devices: assignedDevices } : {}),
       updated_at_ms: Date.now(),
-    });
+    };
+    await this._saveDoc(usersCol, userId, minimalUser, true);
   }
 
   /**

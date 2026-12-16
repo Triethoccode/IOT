@@ -24,7 +24,8 @@ function processTelemetry(msg, flow, global, node, nowMs = Date.now()) {
 
   try {
     const gw = global.get('aeroDryControl');
-    if (gw && gw.updateShadow) gw.updateShadow(data.device_id, data, nowMs);
+    // Cập nhật RAM Shadow mỗi 2.5s (persist: false để không ghi spam Firestore, giữ nguyên tốc độ realtime 2.5s lên Web)
+    if (gw && gw.updateShadow) gw.updateShadow(data.device_id, data, nowMs, { persist: false });
   } catch (_) {}
 
   const isSim = Boolean(data.is_simulation);
@@ -66,44 +67,8 @@ function processTelemetry(msg, flow, global, node, nowMs = Date.now()) {
     if (flow) {
       flow.set('retract_timestamp', retractTimeStr);
     }
-    // [W18] Ghi nhận phiên phơi vừa đóng vào lịch sử 24h (bỏ qua nếu là Simulation Mode)
-    if (!isSim) {
-      const durSec = Math.max(1, Math.round((nowMs - sessionStartMs) / 1000));
-      const sessions = (flow && flow.get('firestore_drying_sessions')) || [];
-      const batchId = (data.drying && data.drying.batch_id) || (flow && flow.get('current_batch_id')) || 'BATCH_001';
-      const reason = Number(data.rain_pct) >= 30 ? 'RAIN' : (Number(data.hum) >= 85 ? 'HIGH_HUMIDITY' : 'MANUAL_OR_DARK');
-      sessions.unshift({
-        batch_id: batchId,
-        session_id: sessions.length + 1,
-        start_time: extendTimeStr,
-        end_time: retractTimeStr,
-        duration_sec: durSec,
-        duration_min: Math.round(durSec / 60),
-        retract_reason: reason,
-        timestamp_ms: nowMs
-      });
-      if (flow) {
-        flow.set('firestore_drying_sessions', sessions.slice(0, 100));
-      }
-      try {
-        const backend = global.get('aeroDryBackend');
-        if (backend && backend.firestoreService) {
-          backend.firestoreService.handleSessionPacket({
-            group_id: 'G21_24C11',
-            device_id: data.device_id || 'esp32_01',
-            batch_id: batchId,
-            session_id: sessions.length,
-            event_type: 'SESSION_CLOSED',
-            session_duration_sec: durSec,
-            batch_total_drying_sec: Number(data.drying_sec || durSec),
-            formatted_batch_total: data.drying_time_str || '00:00:00',
-            reason: reason,
-            time_synced: false,
-            is_simulation: false
-          }, nowMs);
-        }
-      } catch (_) {}
-    }
+    // Ghi chú: Việc lưu phiên phơi vào Firestore `drying_sessions` được xử lý duy nhất tại
+    // `processSession.js` (topic MQTT `aerodry/g21/+/session` từ firmware) để tránh ghi trùng phiên.
   }
   if (flow) {
     flow.set('prev_rack_state', data.rack_state);
@@ -118,15 +83,15 @@ function processTelemetry(msg, flow, global, node, nowMs = Date.now()) {
         flow.set('last_sample_saved_ms', nowMs);
       }
       firestoreSample = {
-        sample_id: 'SMP_esp32_01_' + nowMs,
+        sample_id: 'SMP_' + (data.device_id || 'esp32_01') + '_' + nowMs,
         device_id: data.device_id || 'esp32_01',
         timestamp_ms: nowMs,
         dht_valid: dhtValid,
         temperature_c: dhtValid ? Number(data.temp) : null,
         humidity_pct: dhtValid ? Number(data.hum) : null,
         wet_percent: Number(data.rain_pct ?? 0),
-        rack_state: Number(data.rack_state ?? 0),
-        drying_sec: Number(data.drying_sec ?? 0)
+        light_percent: data.sensors?.light_percent !== undefined ? Number(data.sensors.light_percent) : (data.light_percent !== undefined ? Number(data.light_percent) : null),
+        rod_state: data.actuators?.rod_state || (Number(data.rack_state ?? 0) === 1 ? 'EXTENDED' : 'RETRACTED')
       };
       const samples24h = (flow && flow.get('firestore_sensor_samples')) || [];
       samples24h.push(firestoreSample);
